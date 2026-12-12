@@ -1,5 +1,6 @@
 <p align="center">
-  <img src="public/logo-light.png" alt="Lumia Logo" width="84" />
+  <img src="public/logo-light.png" alt="Lumia Logo" width="84" /> 
+  <img src="public/logo-dark.png" alt="Lumia Logo" width="84" />
 </p>
 
 <h1 align="center">Lumia — Agentic Web Dashboard</h1>
@@ -25,11 +26,11 @@
 
 | Chat Workspace & Artifact Panel | Office & Live Activity |
 | :---: | :---: |
-| ![Workspace Chat](docs/screenshots![alt text](image.png)/workspace.png) | ![Virtual Office](docs/screenshots/office.png) |
+| ![Workspace Chat](docs/screenshots/dark/workspace_dark.png) | ![Virtual Office](docs/screenshots/dark/office_dark.png) |
 
 | Team & Skill Studio | System, Auto-Discovered MCP & VPS Health |
 | :---: | :---: |
-| ![Team and Skills](docs/screenshots/team-skills.png) | ![System and MCP](docs/screenshots/system-mcp.png) |
+| ![Team and Skills](docs/screenshots/dark/team-skills_dark.png) | ![System and MCP](docs/screenshots/dark/system-mcp_dark.png) |
 ---
 
 ## Key Features
