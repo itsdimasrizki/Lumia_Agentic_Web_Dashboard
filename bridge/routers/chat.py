@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import urllib.parse
 import os
 import re
 import threading
@@ -300,6 +301,20 @@ async def _gateway_stream(
                     if chunk.get("pending_action"):
                         pa = chunk["pending_action"]
                         yield {"event": "pending_action", "data": pa}
+                    if current_event == "approval.request":
+                        run_id = str(chunk.get("run_id") or chunk.get("id") or "")
+                        summary = chunk.get("command") or chunk.get("summary") or chunk.get("description") or chunk.get("reason") or "Perlu persetujuan eksekusi"
+                        if run_id:
+                            yield {
+                                "event": "pending_action",
+                                "data": {
+                                    "action_id": f"gw__{run_id}",
+                                    "kind": "gateway_approval",
+                                    "summary": redact_text(str(summary))[:300],
+                                    "expires_at": "",
+                                },
+                            }
+                            continue
                     tool_name = chunk.get("tool") or chunk.get("tool_name") or chunk.get("name") or ""
                     status_text = chunk.get("status") or chunk.get("phase") or chunk.get("message") or ""
                     if not (chunk.get("text_delta") or chunk.get("delta") or chunk.get("text")):
@@ -661,3 +676,24 @@ async def chat_dm(agent_id: str, payload: dict[str, Any]):
         _stream_chat(session_id=session_id, message=message, target_agent=target, mode=mode),
         media_type="text/event-stream",
     )
+
+
+@router.post("/api/chat/approval/{run_id}")
+async def resolve_gateway_approval(run_id: str, payload: dict[str, Any]):
+    decision = str((payload or {}).get("decision") or "").strip().lower()
+    if decision not in ("approve", "reject"):
+        return _err(400, "bad_request", "Decision harus 'approve' atau 'reject'")
+    api_key = _load_env_key("API_SERVER_KEY")
+    if not api_key:
+        return _err(503, "gateway_down", "API_SERVER_KEY belum dikonfigurasi")
+    url = f"{_GATEWAY_URL}/v1/runs/{urllib.parse.quote(run_id, safe='')}/approval"
+    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+    body = {"approved": decision == "approve", "decision": decision}
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.post(url, headers=headers, json=body)
+        if resp.status_code >= 400:
+            return _err(resp.status_code, "gateway_error", redact_text(resp.text[:240]))
+        return {"ok": True, "run_id": run_id, "decision": decision}
+    except httpx.HTTPError as exc:
+        return _err(502, "gateway_down", redact_text(str(exc)))

@@ -583,8 +583,21 @@ export function WorkspacePage({ surface = 'chat' }: { surface?: 'chat' | 'office
     decision: 'approve' | 'reject'
   ) => {
     try {
-      if (decision === 'approve') await confirmAction(actionId);
-      else await rejectAction(actionId);
+      if (actionId.startsWith('gw__')) {
+        const runId = actionId.slice(4);
+        const r = await fetch(`/api/chat/approval/${encodeURIComponent(runId)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ decision }),
+        });
+        if (!r.ok) {
+          const b = await r.json().catch(() => ({}));
+          throw new Error(b?.error?.message || `HTTP ${r.status}`);
+        }
+      } else {
+        if (decision === 'approve') await confirmAction(actionId);
+        else await rejectAction(actionId);
+      }
       setState((prev) => {
         const bucket = prev.messagesBySession[sessId] || {};
         const list = bucket[chan] || [];
