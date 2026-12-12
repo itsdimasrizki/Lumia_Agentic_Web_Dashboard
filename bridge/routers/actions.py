@@ -16,6 +16,7 @@ from fastapi import APIRouter, Body, Request
 from fastapi.responses import JSONResponse
 
 from core import actions as core_actions
+from gateway_approval import resolve_gateway_approval
 from redaction import redact_text
 
 router = APIRouter(prefix="/api/actions", tags=["actions"])
@@ -67,9 +68,14 @@ def get_pending_actions():
 
 
 @router.post("/{action_id}/confirm")
-def post_confirm_action(action_id: str, request: Request, payload: Optional[dict[str, Any]] = Body(default=None)):
+async def post_confirm_action(action_id: str, request: Request, payload: Optional[dict[str, Any]] = Body(default=None)):
     surface = (request.headers.get("X-Action-Surface") or "web").strip().lower()
     body = payload or {}
+    if action_id.startswith("gw__"):
+        status, result = await resolve_gateway_approval(action_id[4:], "approve")
+        if status >= 400:
+            return JSONResponse(status_code=status, content=result)
+        return {"status": "approved", "action_id": action_id, "executed": True, "result": result}
     try:
         res = core_actions.confirm_action(
             action_id,
@@ -89,8 +95,13 @@ def post_confirm_action(action_id: str, request: Request, payload: Optional[dict
 
 
 @router.post("/{action_id}/reject")
-def post_reject_action(action_id: str, request: Request):
+async def post_reject_action(action_id: str, request: Request):
     surface = (request.headers.get("X-Action-Surface") or "web").strip().lower()
+    if action_id.startswith("gw__"):
+        status, result = await resolve_gateway_approval(action_id[4:], "reject")
+        if status >= 400:
+            return JSONResponse(status_code=status, content=result)
+        return {"status": "rejected", "action_id": action_id, "executed": False, "result": result}
     try:
         res = core_actions.reject_action(action_id, surface=surface)
     except KeyError:

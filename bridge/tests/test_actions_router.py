@@ -3,6 +3,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 
@@ -73,6 +74,35 @@ class ActionsRouterTests(unittest.TestCase):
         self.assertEqual(r_rej.status_code, 200)
         self.assertEqual(r_rej.json()["status"], "rejected")
         self.assertFalse(r_rej.json()["executed"])
+
+    def test_gw_run_confirm_and_reject_forward_to_gateway(self):
+        with patch(
+            "routers.actions.resolve_gateway_approval",
+            new=AsyncMock(return_value=(200, {"ok": True, "run_id": "run_abc", "decision": "approve"})),
+        ) as resolve:
+            r = self.client.post("/api/actions/gw__run_abc/confirm", headers=self.headers)
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.json()["executed"])
+        resolve.assert_awaited_once_with("run_abc", "approve")
+
+        with patch(
+            "routers.actions.resolve_gateway_approval",
+            new=AsyncMock(return_value=(200, {"ok": True, "run_id": "run_abc", "decision": "reject"})),
+        ) as resolve:
+            r = self.client.post("/api/actions/gw__run_abc/reject", headers=self.headers)
+        self.assertEqual(r.status_code, 200)
+        self.assertFalse(r.json()["executed"])
+        resolve.assert_awaited_once_with("run_abc", "reject")
+
+    def test_gw_run_gateway_error_is_preserved(self):
+        error_body = {"error": {"code": "approval_not_pending", "message": "Run has no pending approval"}}
+        with patch(
+            "routers.actions.resolve_gateway_approval",
+            new=AsyncMock(return_value=(409, error_body)),
+        ):
+            r = self.client.post("/api/actions/gw__run_dead/confirm", headers=self.headers)
+        self.assertEqual(r.status_code, 409)
+        self.assertEqual(r.json()["error"]["code"], "approval_not_pending")
 
     def test_cross_surface_confirm_rejected_403(self):
         import json

@@ -843,6 +843,7 @@ export function WorkspacePage({ surface = 'chat' }: { surface?: 'chat' | 'office
                   actionId: data.action_id,
                   kind: data.kind,
                   summary: data.summary,
+                  details: data.details,
                   expiresAt: data.expires_at,
                 },
               });
@@ -1339,7 +1340,7 @@ export function WorkspacePage({ surface = 'chat' }: { surface?: 'chat' | 'office
                                 setArtifactPanel({
                                   title: `Review: ${pa.kind}`,
                                   lang: 'txt',
-                                  content: pa.summary,
+                                  content: pa.details || pa.summary,
                                   tab: 'edit',
                                   actionId: pa.actionId,
                                   msgId: m.id || String(idx),

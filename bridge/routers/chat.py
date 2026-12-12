@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import urllib.parse
 import os
 import re
 import threading
@@ -19,6 +18,7 @@ from fastapi.responses import FileResponse
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from core import actions as core_actions
+from gateway_approval import resolve_gateway_approval as resolve_gateway_run_approval
 from redaction import redact_text
 
 router = APIRouter(tags=["chat"])
@@ -186,6 +186,46 @@ def _append_session_message(session_id: str, role: str, content: str, agent_id: 
         _save_sessions_locked(store)
 
 
+def _recent_session_context(session_id: str, target_agent_id: str, *, limit: int = 12, max_chars: int = 4000) -> str:
+    """Compact transcript for cross-agent context.
+
+    Gateway history is per agent (``<web-session>__<agent-id>``), so a group
+    message routed to a different agent loses the prior thread. Inject the
+    recent web-session transcript when the last speaker is another agent;
+    same-agent turns already have their own gateway history.
+    """
+    with _SESSIONS_LOCK:
+        messages = list(_load_sessions_locked().get(session_id, {}).get("messages", []))
+    if messages and messages[-1].get("role") == "user":
+        messages = messages[:-1]  # current turn, already in the gateway payload
+    last_agent = next(
+        (str(m.get("agent_id") or "") for m in reversed(messages)
+         if m.get("role") == "assistant" and m.get("agent_id")),
+        "",
+    )
+    if not last_agent or last_agent == target_agent_id:
+        return ""
+
+    lines: list[str] = []
+    for m in messages[-limit:]:
+        content = str(m.get("content") or "").strip()
+        if not content:
+            continue
+        who = "User" if m.get("role") == "user" else f"@{m.get('agent_id') or 'agent'}"
+        lines.append(f"{who}: {content[:500]}")
+    if not lines:
+        return ""
+    transcript = "\n".join(lines)
+    if len(transcript) > max_chars:
+        transcript = transcript[-max_chars:]
+    return (
+        "[KONTEKS SESI WEB]\n"
+        "Transkrip singkat percakapan sebelumnya di sesi yang sama. Gunakan untuk memahami rujukan user; "
+        "jangan mengulanginya.\n"
+        f"{transcript}\n[/KONTEKS SESI WEB]"
+    )
+
+
 def _sse(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
@@ -196,6 +236,7 @@ async def _gateway_stream(
     message: str,
     target_agent: dict[str, Any],
     mode: Optional[str],
+    session_context: str = "",
 ) -> AsyncIterator[dict[str, Any]]:
     """Stream response from hermes-gateway APIServerAdapter (127.0.0.1:8642) via HTTP+SSE."""
     api_key = _load_env_key("API_SERVER_KEY")
@@ -234,6 +275,9 @@ async def _gateway_stream(
                 f"{', '.join(skill_notes)}."
             )
             system_msg = (system_msg + add_note).strip()
+
+    if session_context:
+        system_msg = (system_msg + "\n\n" + session_context).strip()
 
     headers = {"Authorization": f"Bearer {api_key}", "Accept": "text/event-stream"}
     payload: dict[str, Any] = {"message": message, "mode": mode or "fast"}
@@ -303,15 +347,25 @@ async def _gateway_stream(
                         yield {"event": "pending_action", "data": pa}
                     if current_event == "approval.request":
                         run_id = str(chunk.get("run_id") or chunk.get("id") or "")
-                        summary = chunk.get("command") or chunk.get("summary") or chunk.get("description") or chunk.get("reason") or "Perlu persetujuan eksekusi"
                         if run_id:
+                            description = str(chunk.get("description") or "").strip()
+                            command = str(chunk.get("command") or chunk.get("summary") or chunk.get("reason") or "").strip()
+                            summary = description or command or "Perlu persetujuan eksekusi"
+                            details = "\n\n".join(part for part in (description, command) if part)
+                            payload = {
+                                key: chunk.get(key)
+                                for key in ("command", "description", "pattern_key", "pattern_keys", "choices")
+                                if chunk.get(key) is not None
+                            }
                             yield {
                                 "event": "pending_action",
                                 "data": {
                                     "action_id": f"gw__{run_id}",
                                     "kind": "gateway_approval",
-                                    "summary": redact_text(str(summary))[:300],
+                                    "summary": redact_text(summary)[:300],
+                                    "details": redact_text(details or summary)[:2000],
                                     "expires_at": "",
+                                    "payload": payload,
                                 },
                             }
                             continue
@@ -434,6 +488,7 @@ async def _stream_chat(
     agents: Optional[list[dict[str, Any]]] = None,
 ) -> AsyncIterator[str]:
     _append_session_message(session_id, "user", message)
+    session_context = _recent_session_context(session_id, str(target_agent.get("id") or ""))
     if delegation and delegation[0] != delegation[1]:
         yield _sse("delegation", {"from_agent_id": delegation[0], "to_agent_id": delegation[1]})
 
@@ -459,7 +514,7 @@ async def _stream_chat(
     delegated_spec: Optional[dict[str, Any]] = None
     delegated_task: str = message
 
-    async for ev in streamer(session_id=session_id, message=message, target_agent=effective_target, mode=mode):
+    async for ev in streamer(session_id=session_id, message=message, target_agent=effective_target, mode=mode, session_context=session_context):
         ev_name = ev["event"]
         ev_data = ev["data"]
         if ev_name == "message":
@@ -525,7 +580,7 @@ async def _stream_chat(
     if delegated_spec is not None:
         yield _sse("delegation", {"from_agent_id": target_agent.get("id", "agent-lead-01"), "to_agent_id": delegated_spec["id"]})
         spec_text: list[str] = []
-        async for ev in streamer(session_id=session_id, message=delegated_task, target_agent=delegated_spec, mode=mode):
+        async for ev in streamer(session_id=session_id, message=delegated_task, target_agent=delegated_spec, mode=mode, session_context=session_context):
             ev_name = ev["event"]
             ev_data = ev["data"]
             if ev_name == "message":
@@ -681,19 +736,7 @@ async def chat_dm(agent_id: str, payload: dict[str, Any]):
 @router.post("/api/chat/approval/{run_id}")
 async def resolve_gateway_approval(run_id: str, payload: dict[str, Any]):
     decision = str((payload or {}).get("decision") or "").strip().lower()
-    if decision not in ("approve", "reject"):
-        return _err(400, "bad_request", "Decision harus 'approve' atau 'reject'")
-    api_key = _load_env_key("API_SERVER_KEY")
-    if not api_key:
-        return _err(503, "gateway_down", "API_SERVER_KEY belum dikonfigurasi")
-    url = f"{_GATEWAY_URL}/v1/runs/{urllib.parse.quote(run_id, safe='')}/approval"
-    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
-    body = {"approved": decision == "approve", "decision": decision}
-    try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            resp = await client.post(url, headers=headers, json=body)
-        if resp.status_code >= 400:
-            return _err(resp.status_code, "gateway_error", redact_text(resp.text[:240]))
-        return {"ok": True, "run_id": run_id, "decision": decision}
-    except httpx.HTTPError as exc:
-        return _err(502, "gateway_down", redact_text(str(exc)))
+    status, result = await resolve_gateway_run_approval(run_id, decision)
+    if status >= 400:
+        return JSONResponse(status_code=status, content=result)
+    return result

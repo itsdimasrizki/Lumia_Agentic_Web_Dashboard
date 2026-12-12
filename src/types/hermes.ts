@@ -15,6 +15,7 @@ export interface InlinePendingAction {
   actionId: string;
   kind: string;
   summary: string;
+  details?: string;
   expiresAt: string;
   resolved?: 'approved' | 'rejected';
 }

@@ -83,7 +83,7 @@ class ChatRouterTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_group_and_dm_streaming_with_pending_action(self):
-        async def fake_stream(*, session_id, message, target_agent, mode):
+        async def fake_stream(*, session_id, message, target_agent, mode, session_context=""):
             yield {
                 "event": "message",
                 "data": {
@@ -137,6 +137,60 @@ class ChatRouterTests(unittest.TestCase):
         r_hist = self.client.get(f"/api/sessions/{sid}", headers=self.headers)
         self.assertEqual(r_hist.status_code, 200)
         self.assertGreaterEqual(len(r_hist.json()["messages"]), 2)
+
+    def test_recent_session_context_only_crosses_agents(self):
+        sid = "ses_ctx"
+        chat_router._append_session_message(sid, "user", "jawaban B")
+        chat_router._append_session_message(sid, "assistant", "Pertanyaan A?", agent_id="agent-lead-01")
+
+        cross = chat_router._recent_session_context(sid, "agent-server-6566")
+        self.assertIn("Pertanyaan A?", cross)
+        self.assertIn("jawaban B", cross)
+        self.assertEqual(chat_router._recent_session_context(sid, "agent-lead-01"), "")
+
+    def test_group_turn_passes_cross_agent_context(self):
+        captured = {}
+
+        async def fake_stream(*, session_id, message, target_agent, mode, session_context=""):
+            captured["context"] = session_context
+            yield {"event": "done", "data": {"usage": {"input_tokens": 0, "output_tokens": 0}}}
+
+        chat_router._STREAM_BACKEND = fake_stream
+        r_ses = self.client.post("/api/sessions", headers=self.headers, json={"title": "Ctx"})
+        sid = r_ses.json()["session_id"]
+        chat_router._append_session_message(sid, "assistant", "Konteks sebelumnya", agent_id="agent-lead-01")
+
+        r = self.client.post(
+            "/api/chat/group",
+            headers=self.headers,
+            json={"session_id": sid, "message": "tolong cek repo github"},
+        )
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("Konteks sebelumnya", captured["context"])
+
+    def test_gateway_approval_details_pass_through(self):
+        async def fake_stream(*, session_id, message, target_agent, mode, session_context=""):
+            yield {
+                "event": "pending_action",
+                "data": {
+                    "action_id": "gw__run_abc",
+                    "kind": "gateway_approval",
+                    "summary": "Write to protected agent-instruction file(s): SOUL.md",
+                    "details": "Write to protected agent-instruction file(s): SOUL.md\n\n<write to SOUL.md>",
+                    "expires_at": "",
+                },
+            }
+            yield {"event": "done", "data": {"usage": {"input_tokens": 0, "output_tokens": 0}}}
+
+        chat_router._STREAM_BACKEND = fake_stream
+        r = self.client.post(
+            "/api/chat/group",
+            headers=self.headers,
+            json={"message": "halo"},
+        )
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("gw__run_abc", r.text)
+        self.assertIn("<write to SOUL.md>", r.text)
 
     def test_dm_to_non_user_invoked_agent_rejected_403(self):
         for forbidden_id in ("agent-automasi-01", "agent-escalation-01"):
