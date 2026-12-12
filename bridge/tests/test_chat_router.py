@@ -192,6 +192,48 @@ class ChatRouterTests(unittest.TestCase):
         self.assertIn("gw__run_abc", r.text)
         self.assertIn("<write to SOUL.md>", r.text)
 
+    def test_upload_any_extension_with_text_excerpt_and_download(self):
+        sid = "ses_upload"
+        cpp = self.client.post(
+            "/api/chat/attachments",
+            headers=self.headers,
+            data={"session_id": sid},
+            files={"file": ("main.cpp", b"#include <iostream>\nint main() {}\n", "text/x-c++src")},
+        )
+        self.assertEqual(cpp.status_code, 200)
+        cpp_body = cpp.json()
+        self.assertFalse(cpp_body["is_image"])
+        self.assertIn("iostream", cpp_body["text_excerpt"])
+        self.assertTrue(Path(cpp_body["path"]).exists())
+
+        zip_resp = self.client.post(
+            "/api/chat/attachments",
+            headers=self.headers,
+            data={"session_id": sid},
+            files={"file": ("archive.zip", b"PK\x03\x04\x00\x00payload", "application/zip")},
+        )
+        self.assertEqual(zip_resp.status_code, 200)
+        zip_body = zip_resp.json()
+        self.assertFalse(zip_body["is_image"])
+        self.assertEqual(zip_body["text_excerpt"], "")
+
+        download = self.client.get(zip_body["url"], headers=self.headers)
+        self.assertEqual(download.status_code, 200)
+        self.assertIn("attachment", download.headers.get("content-disposition", ""))
+        self.assertEqual(download.content, b"PK\x03\x04\x00\x00payload")
+
+    def test_upload_strips_path_from_filename(self):
+        r = self.client.post(
+            "/api/chat/attachments",
+            headers=self.headers,
+            data={"session_id": "ses_upload"},
+            files={"file": ("../../evil.cpp", b"int x;\n", "text/plain")},
+        )
+        self.assertEqual(r.status_code, 200)
+        body = r.json()
+        self.assertEqual(body["filename"], "evil.cpp")
+        self.assertTrue(body["path"].startswith(str(self.hh / "uploads" / "chat")))
+
     def test_dm_to_non_user_invoked_agent_rejected_403(self):
         for forbidden_id in ("agent-automasi-01", "agent-escalation-01"):
             r = self.client.post(

@@ -1513,7 +1513,6 @@ export function WorkspacePage({ surface = 'chat' }: { surface?: 'chat' | 'office
                   type="file"
                   multiple
                   hidden
-                  accept="image/*,.pdf,.txt,.md,.csv,.json,.yaml,.yml,.doc,.docx,.xls,.xlsx,.ppt,.pptx"
                   disabled={readOnly || streaming || uploadingFile}
                   onChange={(e) => {
                     if (e.target.files) handleAttachFiles(e.target.files);

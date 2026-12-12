@@ -598,18 +598,28 @@ async def _stream_chat(
 
 
 
-_ALLOWED_CHAT_EXTS = {
-    ".png", ".jpg", ".jpeg", ".webp", ".gif",
-    ".pdf", ".txt", ".md", ".csv", ".json", ".yaml", ".yml",
-    ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
-}
-_TEXT_CHAT_EXTS = {".txt", ".md", ".csv", ".json", ".yaml", ".yml"}
 _IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 _MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+_MAX_TEXT_EXCERPT_BYTES = 64 * 1024
 
 
 def _chat_uploads_root() -> Path:
     return _hermes_home() / "uploads" / "chat"
+
+
+def _attachment_text_excerpt(raw: bytes) -> str:
+    """Return a redacted text excerpt for text-like files, else empty.
+
+    Extension-agnostic so code files (.cpp, .py, .ts, ...) and unknown text
+    types get an excerpt; binary files with NUL bytes do not.
+    """
+    if not raw or len(raw) > _MAX_TEXT_EXCERPT_BYTES or b"\x00" in raw[:8192]:
+        return ""
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return ""
+    return redact_text(text)[:4000]
 
 
 @router.post("/api/chat/attachments")
@@ -618,9 +628,8 @@ async def upload_chat_attachment(
     session_id: str = Form(default="shared"),
 ):
     orig_name = Path(file.filename or "dokumen").name
-    ext = Path(orig_name).suffix.lower()
-    if ext not in _ALLOWED_CHAT_EXTS:
-        return _err(400, "bad_request", f"Tipe file {ext or '(tanpa ekstensi)'} belum didukung")
+    raw_ext = Path(orig_name).suffix.lower()
+    ext = raw_ext if re.fullmatch(r"\.[a-z0-9]{1,12}", raw_ext or "") else ""
 
     raw = await file.read(_MAX_UPLOAD_BYTES + 1)
     if len(raw) > _MAX_UPLOAD_BYTES:
@@ -640,9 +649,7 @@ async def upload_chat_attachment(
     tmp.replace(dest)
 
     mime_type = file.content_type or mimetypes.guess_type(orig_name)[0] or "application/octet-stream"
-    text_excerpt = ""
-    if ext in _TEXT_CHAT_EXTS and len(raw) <= 65536:
-        text_excerpt = redact_text(raw.decode("utf-8", errors="replace"))[:4000]
+    text_excerpt = _attachment_text_excerpt(raw)
 
     return {
         "filename": orig_name,
@@ -666,13 +673,18 @@ def get_chat_attachment(session_id: str, filename: str):
     target = (base / Path(filename).name).resolve()
     if not target.is_relative_to(base) or not target.exists() or not target.is_file():
         return _err(404, "not_found", "Lampiran tidak ditemukan")
-    return FileResponse(target)
+    is_image = target.suffix.lower() in _IMAGE_EXTS
+    return FileResponse(
+        target,
+        filename=target.name,
+        content_disposition_type="inline" if is_image else "attachment",
+    )
 
 
 def _format_message_with_attachments(message: str, attachments: Any) -> str:
     if not isinstance(attachments, list) or not attachments:
         return message
-    lines = [message, "", "[Lampiran Dokumen/Gambar]"]
+    lines = [message, "", "[Lampiran File]"]
     for att in attachments[:10]:
         if not isinstance(att, dict):
             continue
