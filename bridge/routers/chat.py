@@ -222,6 +222,56 @@ def _session_transcript(session_id: str, *, limit: int = 12, max_chars: int = 40
     )
 
 
+def _update_session_run(session_id: str, patch: dict[str, Any]) -> None:
+    """Persist the latest run state on the web session so the UI can poll it.
+
+    The chat SSE is tied to one HTTP request; when it drops the frontend loses
+    the local streaming indicator. The session record keeps the last status so
+    the UI can still show running/completed/failed after a refresh.
+    """
+    with _SESSIONS_LOCK:
+        store = _load_sessions_locked()
+        sess = store.setdefault(
+            session_id,
+            {"session_id": session_id, "title": "Chat", "kind": "group", "created_at": _iso_now(), "messages": []},
+        )
+        run = sess.setdefault("run", {})
+        run.update(patch)
+        run["updated_at"] = _iso_now()
+        _save_sessions_locked(store)
+
+
+def _track_run_event(session_id: str, ev_name: str, ev_data: dict[str, Any]) -> None:
+    if ev_name == "status":
+        text = str(ev_data.get("status") or "").strip()
+        if text:
+            _update_session_run(session_id, {"last_status": text})
+    elif ev_name == "done":
+        _update_session_run(
+            session_id,
+            {"status": "completed", "finished_at": _iso_now(), "last_status": "Selesai"},
+        )
+    elif ev_name == "error":
+        _update_session_run(
+            session_id,
+            {
+                "status": "failed",
+                "finished_at": _iso_now(),
+                "last_status": "Gagal",
+                "error": str(ev_data.get("message") or "Gateway error")[:300],
+            },
+        )
+
+
+def _parse_delegate_directive(text: str) -> Optional[tuple[str, str]]:
+    """Return (handle, task) for a ``DELEGATE: @Handle | task`` line, else None."""
+    for line in (text or "").splitlines():
+        m = re.match(r"^\s*DELEGATE:\s*@?([A-Za-z0-9_-]+)\s*(?:\|\s*(.*))?$", line, re.IGNORECASE)
+        if m:
+            return m.group(1), (m.group(2) or "").strip()
+    return None
+
+
 def _sse(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
@@ -375,6 +425,8 @@ async def _gateway_stream(
                             continue
                     tool_name = chunk.get("tool") or chunk.get("tool_name") or chunk.get("name") or ""
                     status_text = chunk.get("status") or chunk.get("phase") or chunk.get("message") or ""
+                    if isinstance(status_text, dict):
+                        status_text = ""
                     if not (chunk.get("text_delta") or chunk.get("delta") or chunk.get("text")):
                         if tool_name:
                             yield {
@@ -384,7 +436,10 @@ async def _gateway_stream(
                                     "status": f"Menjalankan {redact_text(str(tool_name))}...",
                                 },
                             }
-                        elif current_event and current_event not in {"done", "message", "assistant.completed", "error", "run.failed"}:
+                        elif current_event and current_event not in {
+                            "done", "message", "assistant.completed", "error", "run.failed",
+                            "message.started", "run.started", "run.completed",
+                        }:
                             label = redact_text(str(status_text or current_event))[:100]
                             yield {
                                 "event": "status",
@@ -492,6 +547,20 @@ async def _stream_chat(
     agents: Optional[list[dict[str, Any]]] = None,
 ) -> AsyncIterator[str]:
     _append_session_message(session_id, "user", message)
+    run_agent_id = str(target_agent.get("id") or "")
+    run_agent_handle = str(target_agent.get("handle") or target_agent.get("name") or run_agent_id)
+    _update_session_run(
+        session_id,
+        {
+            "status": "running",
+            "agent_id": run_agent_id,
+            "agent_handle": run_agent_handle,
+            "started_at": _iso_now(),
+            "finished_at": None,
+            "error": None,
+            "last_status": "Menghubungkan ke agen...",
+        },
+    )
     session_context = _session_transcript(session_id)
     if delegation and delegation[0] != delegation[1]:
         yield _sse("delegation", {"from_agent_id": delegation[0], "to_agent_id": delegation[1]})
@@ -501,8 +570,7 @@ async def _stream_chat(
 
     # If Lead is evaluating an unrouted group prompt, allow Lead to emit `DELEGATE: @Handle | task`
     can_lead_delegate = (
-        _STREAM_BACKEND is None
-        and delegation is not None
+        delegation is not None
         and delegation[0] == delegation[1]
         and bool(target_agent.get("is_lead"))
         and bool(agents)
@@ -578,23 +646,130 @@ async def _stream_chat(
                     "summary": pa_body["summary"],
                     "expires_at": pa_body["expires_at"],
                 }
+        _track_run_event(session_id, ev_name, ev_data)
         if delegated_spec is None:
             yield _sse(ev_name, ev_data)
 
     if delegated_spec is not None:
+        _update_session_run(
+            session_id,
+            {
+                "status": "running",
+                "agent_id": delegated_spec.get("id", ""),
+                "agent_handle": delegated_spec.get("handle") or delegated_spec.get("name") or delegated_spec.get("id", ""),
+                "last_status": f"Delegasi ke {delegated_spec.get('handle') or delegated_spec.get('id')}...",
+            },
+        )
         yield _sse("delegation", {"from_agent_id": target_agent.get("id", "agent-lead-01"), "to_agent_id": delegated_spec["id"]})
         spec_text: list[str] = []
-        async for ev in streamer(session_id=session_id, message=delegated_task, target_agent=delegated_spec, mode=mode, session_context=session_context):
-            ev_name = ev["event"]
-            ev_data = ev["data"]
-            if ev_name == "message":
-                ev_data["text_delta"] = redact_text(str(ev_data.get("text_delta", "")))
-                spec_text.append(ev_data["text_delta"])
-            yield _sse(ev_name, ev_data)
-        if spec_text:
-            _append_session_message(session_id, "assistant", "".join(spec_text), agent_id=delegated_spec.get("id", ""))
+
+        async def _consume_specialist(prompt: str, sink: list[str]):
+            async for ev in streamer(
+                session_id=session_id,
+                message=prompt,
+                target_agent=delegated_spec,
+                mode=mode,
+                session_context=session_context,
+            ):
+                ev_name = ev["event"]
+                ev_data = ev["data"]
+                if ev_name == "message":
+                    ev_data["text_delta"] = redact_text(str(ev_data.get("text_delta", "")))
+                    sink.append(ev_data["text_delta"])
+                    continue
+                _track_run_event(session_id, ev_name, ev_data)
+                yield ev_name, ev_data
+
+        async for pe_name, pe_data in _consume_specialist(delegated_task, spec_text):
+            yield _sse(pe_name, pe_data)
+
+        spec_joined = "".join(spec_text)
+        directive = _parse_delegate_directive(spec_joined)
+        if directive:
+            target_handle, task = directive
+            # Specialists must not delegate (or self-delegate). Give one corrective
+            # retry so the task continues instead of silently stopping.
+            corrective = (
+                f"Kamu adalah {delegated_spec.get('handle') or delegated_spec.get('id')}, bukan Lead. "
+                "Jangan mendelegasikan tugas ini ke diri sendiri atau agent lain. Kerjakan langsung sekarang. "
+                "Gunakan terminal dengan python3/zipfile untuk ekstrak zip; jangan pakai execute_code. "
+                f"Tugas: {task or delegated_task}"
+            )
+            yield _sse("status", {"agent_id": delegated_spec.get("id"), "status": "Melanjutkan sendiri..."})
+            _update_session_run(
+                session_id,
+                {
+                    "status": "running",
+                    "agent_id": delegated_spec.get("id", ""),
+                    "agent_handle": delegated_spec.get("handle") or delegated_spec.get("id", ""),
+                    "last_status": "Melanjutkan sendiri...",
+                },
+            )
+            retry_text: list[str] = []
+            async for pe_name, pe_data in _consume_specialist(corrective, retry_text):
+                yield _sse(pe_name, pe_data)
+            spec_joined = "".join(retry_text)
+
+        if spec_joined:
+            yield _sse(
+                "message",
+                {
+                    "agent_id": delegated_spec.get("id", "agent-lead-01"),
+                    "avatar_url": delegated_spec.get("avatar_url", ""),
+                    "text_delta": spec_joined,
+                },
+            )
+            _append_session_message(session_id, "assistant", spec_joined, agent_id=delegated_spec.get("id", ""))
     elif collected_text:
-        _append_session_message(session_id, "assistant", "".join(collected_text), agent_id=target_agent.get("id", ""))
+        initial_joined = "".join(collected_text)
+        initial_directive = None if target_agent.get("is_lead") else _parse_delegate_directive(initial_joined)
+        if initial_directive:
+            _, task = initial_directive
+            corrective = (
+                f"Kamu adalah {target_agent.get('handle') or target_agent.get('id')}, bukan Lead. "
+                "Jangan mendelegasikan tugas ini ke diri sendiri atau agent lain. Kerjakan langsung sekarang. "
+                "Gunakan terminal dengan python3/zipfile untuk ekstrak zip; jangan pakai execute_code. "
+                f"Tugas: {task or message}"
+            )
+            yield _sse("status", {"agent_id": target_agent.get("id"), "status": "Melanjutkan sendiri..."})
+            _update_session_run(
+                session_id,
+                {
+                    "status": "running",
+                    "agent_id": target_agent.get("id", ""),
+                    "agent_handle": target_agent.get("handle") or target_agent.get("id", ""),
+                    "last_status": "Melanjutkan sendiri...",
+                },
+            )
+            retry_text: list[str] = []
+            async for ev in streamer(
+                session_id=session_id,
+                message=corrective,
+                target_agent=target_agent,
+                mode=mode,
+                session_context=session_context,
+            ):
+                ev_name = ev["event"]
+                ev_data = ev["data"]
+                if ev_name == "message":
+                    ev_data["text_delta"] = redact_text(str(ev_data.get("text_delta", "")))
+                    retry_text.append(ev_data["text_delta"])
+                    continue
+                _track_run_event(session_id, ev_name, ev_data)
+                yield _sse(ev_name, ev_data)
+            if retry_text:
+                retry_joined = "".join(retry_text)
+                yield _sse(
+                    "message",
+                    {
+                        "agent_id": target_agent.get("id", "agent-lead-01"),
+                        "avatar_url": target_agent.get("avatar_url", ""),
+                        "text_delta": retry_joined,
+                    },
+                )
+                _append_session_message(session_id, "assistant", retry_joined, agent_id=target_agent.get("id", ""))
+        else:
+            _append_session_message(session_id, "assistant", initial_joined, agent_id=target_agent.get("id", ""))
 
 
 

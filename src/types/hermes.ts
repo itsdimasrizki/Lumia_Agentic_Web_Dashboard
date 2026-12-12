@@ -4,11 +4,23 @@ export type RosterViewMode = 'card' | 'list';
 export type MemoryTab = 'calendar' | 'tree' | 'hermes';
 export type MemoryViewMode = 'preview' | 'edit';
 
+export interface SessionRun {
+  status: 'running' | 'completed' | 'failed' | 'interrupted';
+  agent_id?: string;
+  agent_handle?: string;
+  last_status?: string;
+  started_at?: string;
+  finished_at?: string;
+  updated_at?: string;
+  error?: string;
+}
+
 export interface ChatSession {
   id: string;
   title: string;
   kind?: string;
   agentId?: string | null;
+  run?: SessionRun;
 }
 
 export interface InlinePendingAction {

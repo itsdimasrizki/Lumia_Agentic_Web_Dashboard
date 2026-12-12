@@ -470,6 +470,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         title: String(s.title || s.session_id),
         kind: s.kind,
         agentId: s.agent_id,
+        run: s.run,
       }));
       let targetSid = '';
       if (typeof window !== 'undefined') {
@@ -865,7 +866,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     refreshConfigFiles();
 
     const timer = setInterval(refreshHealth, 5000);
-    return () => clearInterval(timer);
+    const sessionTimer = setInterval(refreshSessions, 5000);
+    return () => {
+      clearInterval(timer);
+      clearInterval(sessionTimer);
+    };
   }, [
     refreshHealth,
     refreshAgents,

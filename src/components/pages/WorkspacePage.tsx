@@ -472,6 +472,12 @@ export function WorkspacePage({ surface = 'chat' }: { surface?: 'chat' | 'office
     : null;
 
   const activeSession = state.sessions.find((s) => s.id === state.activeSessionId);
+  const activeRun = activeSession?.run;
+  const runIsStale =
+    activeRun?.status === 'running' && activeRun.updated_at
+      ? Date.now() - new Date(activeRun.updated_at).getTime() > 120_000
+      : false;
+  const runDisplayStatus = runIsStale ? 'interrupted' : activeRun?.status;
   const activeChannelEmp = state.employees.find((e) => e.id === state.activeChannel);
   const channelTitle =
     state.activeChannel === 'group'
@@ -1218,7 +1224,38 @@ export function WorkspacePage({ surface = 'chat' }: { surface?: 'chat' | 'office
             </div>
           </div>
 
-          <span className="tag tag--sky">{state.mode} Mode</span>
+          <div className="flex-row" style={{ gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+            {activeRun && runDisplayStatus && (
+              <span
+                className={`tag ${
+                  runDisplayStatus === 'running'
+                    ? 'tag--sky'
+                    : runDisplayStatus === 'completed'
+                      ? 'tag--mint'
+                      : 'tag--coral'
+                }`}
+                title={activeRun.error || activeRun.last_status || ''}
+              >
+                <span
+                  className={`dot ${
+                    runDisplayStatus === 'running'
+                      ? 'dot--sky'
+                      : runDisplayStatus === 'completed'
+                        ? 'dot--mint'
+                        : 'dot--coral'
+                  }`}
+                />
+                {runDisplayStatus === 'running'
+                  ? `${activeRun.agent_handle || 'Agent'} · ${activeRun.last_status || 'Bekerja...'}`
+                  : runDisplayStatus === 'completed'
+                    ? 'Selesai'
+                    : runDisplayStatus === 'interrupted'
+                      ? 'Terhenti'
+                      : 'Gagal'}
+              </span>
+            )}
+            <span className="tag tag--sky">{state.mode} Mode</span>
+          </div>
         </div>
 
         <div className={`chat-hub-layout ${state.chatSidebarOpen ? 'is-sidebar-open' : ''}`}>

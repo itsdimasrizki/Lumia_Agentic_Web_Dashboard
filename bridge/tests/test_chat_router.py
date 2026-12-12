@@ -35,6 +35,16 @@ SAMPLE_TEAMS = {
             "dm_allowed": True,
         },
         {
+            "id": "agent-akademik-01",
+            "is_lead": False,
+            "handle": "Kampus",
+            "name": "Kampus",
+            "avatar_url": "/uploads/avatars/kampus.png",
+            "routing_keywords": ["grading", "aslab"],
+            "invoked_by": ["lead", "user"],
+            "dm_allowed": True,
+        },
+        {
             "id": "agent-automasi-01",
             "is_lead": False,
             "name": "Automasi Harian",
@@ -191,6 +201,68 @@ class ChatRouterTests(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertIn("gw__run_abc", r.text)
         self.assertIn("<write to SOUL.md>", r.text)
+
+    def test_specialist_self_delegation_retries_once(self):
+        calls = []
+
+        async def fake_stream(*, session_id, message, target_agent, mode, session_context=""):
+            calls.append((target_agent["id"], message))
+            if target_agent["id"] == "agent-lead-01":
+                yield {"event": "message", "data": {"agent_id": target_agent["id"], "text_delta": "DELEGATE: @Kampus | grading"}}
+            elif "Jangan mendelegasikan" not in message:
+                yield {"event": "message", "data": {"agent_id": target_agent["id"], "text_delta": "DELEGATE: @Kampus | grading"}}
+            else:
+                yield {"event": "message", "data": {"agent_id": target_agent["id"], "text_delta": "grading selesai"}}
+            yield {"event": "done", "data": {"usage": {"input_tokens": 1, "output_tokens": 1}}}
+
+        chat_router._STREAM_BACKEND = fake_stream
+        r_ses = self.client.post("/api/sessions", headers=self.headers, json={"title": "Delegation retry"})
+        sid = r_ses.json()["session_id"]
+
+        r = self.client.post(
+            "/api/chat/group",
+            headers=self.headers,
+            json={"session_id": sid, "message": "lanjutkan task ini"},
+        )
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("event: delegation", r.text)
+        self.assertIn("Melanjutkan sendiri", r.text)
+        self.assertIn("grading selesai", r.text)
+        self.assertIn(("agent-akademik-01", "grading"), calls)
+        self.assertTrue(
+            any(aid == "agent-akademik-01" and "Jangan mendelegasikan" in msg for aid, msg in calls)
+        )
+
+        status = self.client.get(f"/api/sessions/{sid}", headers=self.headers)
+        self.assertEqual(status.status_code, 200)
+        self.assertEqual(status.json()["run"]["status"], "completed")
+
+    def test_initial_specialist_self_delegation_retries(self):
+        calls = []
+
+        async def fake_stream(*, session_id, message, target_agent, mode, session_context=""):
+            calls.append((target_agent["id"], message))
+            if "Jangan mendelegasikan" not in message:
+                yield {"event": "message", "data": {"agent_id": target_agent["id"], "text_delta": "DELEGATE: @Kampus | grading"}}
+            else:
+                yield {"event": "message", "data": {"agent_id": target_agent["id"], "text_delta": "grading selesai"}}
+            yield {"event": "done", "data": {"usage": {"input_tokens": 1, "output_tokens": 1}}}
+
+        chat_router._STREAM_BACKEND = fake_stream
+        r_ses = self.client.post("/api/sessions", headers=self.headers, json={"title": "Initial retry"})
+        sid = r_ses.json()["session_id"]
+
+        r = self.client.post(
+            "/api/chat/group",
+            headers=self.headers,
+            json={"session_id": sid, "message": "grading praktikum"},
+        )
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("Melanjutkan sendiri", r.text)
+        self.assertIn("grading selesai", r.text)
+        self.assertTrue(
+            any(aid == "agent-akademik-01" and "Jangan mendelegasikan" in msg for aid, msg in calls)
+        )
 
     def test_upload_any_extension_with_text_excerpt_and_download(self):
         sid = "ses_upload"
