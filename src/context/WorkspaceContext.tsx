@@ -203,6 +203,8 @@ interface WorkspaceContextValue {
   toasts: ToastItem[];
   showToast: (message: string) => void;
   addActivityLog: (text: string) => void;
+  theme: 'light' | 'dark';
+  toggleTheme: () => void;
   navigateTo: (page: PageKey) => void;
   motionMapRef: React.MutableRefObject<Record<string, AgentMotion>>;
 
@@ -249,6 +251,33 @@ const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<HermesState>(INITIAL_STATE);
+  const [theme, setTheme] = useState<'light' | 'dark'>('light');
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const saved = localStorage.getItem('lumia_theme');
+    const initial: 'light' | 'dark' = saved === 'dark' ? 'dark' : 'light';
+    setTheme(initial);
+    document.documentElement.dataset.theme = initial;
+
+    const params = new URLSearchParams(window.location.search);
+    const p = params.get('page') as PageKey | null;
+    const validPages: PageKey[] = ['workspace', 'office', 'team', 'memory', 'api', 'system', 'logs'];
+    if (p && validPages.includes(p)) {
+      setState((prev) => ({ ...prev, currentPage: p }));
+    }
+  }, []);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => {
+      const next = prev === 'light' ? 'dark' : 'light';
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('lumia_theme', next);
+        document.documentElement.dataset.theme = next;
+      }
+      return next;
+    });
+  }, []);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const toastIdRef = useRef(1);
   const motionMapRef = useRef<Record<string, AgentMotion>>({});
@@ -289,6 +318,12 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
   const navigateTo = useCallback((page: PageKey) => {
     setState((prev) => ({ ...prev, currentPage: page }));
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      if (page === 'workspace') url.searchParams.delete('page');
+      else url.searchParams.set('page', page);
+      window.history.replaceState({}, '', url.toString());
+    }
   }, []);
 
   const openConfirmModal = useCallback((action: PendingActionInfo, onDone?: () => void) => {
@@ -400,13 +435,24 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         kind: s.kind,
         agentId: s.agent_id,
       }));
+      let targetSid = '';
+      if (typeof window !== 'undefined') {
+        const url = new URL(window.location.href);
+        const qSid = url.searchParams.get('session');
+        if (qSid && list.some((s) => s.id === qSid)) {
+          targetSid = qSid;
+        } else if (qSid) {
+          url.searchParams.delete('session');
+          window.history.replaceState({}, '', url.toString());
+        }
+      }
       setState((prev) => ({
         ...prev,
         sessions: list,
-        activeSessionId: prev.activeSessionId || list[0]?.id || '',
+        activeSessionId: prev.activeSessionId || targetSid,
       }));
-      if (list[0]?.id) {
-        loadSessionHistory(list[0].id, 'group');
+      if (targetSid) {
+        loadSessionHistory(targetSid, 'group');
       }
     } catch {
       // ignore
@@ -432,6 +478,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
           activeChannel: 'group',
           messagesBySession: { ...prev.messagesBySession, [sid]: { group: [] } },
         }));
+        if (typeof window !== 'undefined') {
+          const url = new URL(window.location.href);
+          url.searchParams.set('session', sid);
+          window.history.replaceState({}, '', url.toString());
+        }
         return sid;
       } catch (err: unknown) {
         showToast(err instanceof Error ? err.message : 'Gagal membuat sesi');
@@ -858,6 +909,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         toasts,
         showToast,
         addActivityLog,
+        theme,
+        toggleTheme,
         navigateTo,
         motionMapRef,
         bridgeReachable,

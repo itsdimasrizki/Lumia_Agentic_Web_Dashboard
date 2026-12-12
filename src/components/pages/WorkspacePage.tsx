@@ -4,7 +4,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { PanelLeft, Send, X, MessageSquare, Trash2, Paperclip, FileText, CornerUpLeft, Pencil, Square, Copy, Check, Eye, Download, ExternalLink, GitBranch } from 'lucide-react';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import type { Employee, ChatMessage, ChatAttachment } from '@/types/hermes';
-import { AgentAvatar } from '@/components/ui/Primitives';
+import { AgentAvatar, HermesLogoMark } from '@/components/ui/Primitives';
 import { confirmAction, rejectAction } from '@/lib/apiClient';
 
 const HALLWAY_HUB = { x: 320, y: 290 };
@@ -184,12 +184,24 @@ function ChatMarkdown({ content, onOpenPanel }: { content: string; onOpenPanel?:
 }
 
 export function WorkspacePage({ surface = 'chat' }: { surface?: 'chat' | 'office' }) {
-  const { state, setState, addActivityLog, showToast, motionMapRef, readOnly, createNewSession } = useWorkspace();
+  const { state, setState, addActivityLog, showToast, motionMapRef, readOnly, createNewSession, theme } = useWorkspace();
   const [streaming, setStreaming] = useState(false);
   const [streamingStatus, setStreamingStatus] = useState<string | null>(null);
   const [chatInput, setChatInput] = useState('');
   const [replyTo, setReplyTo] = useState<{ sender: string; text: string } | null>(null);
   const [chatDragOver, setChatDragOver] = useState(false);
+  const [greeting] = useState(() => {
+    const greetings = [
+      'Begadang lagi?',
+      'Halo, apa kabar?',
+      'Mau bikin apa hari ini?',
+      'Ada ide yang mau kita wujudkan?',
+      'Pelan-pelan aja, mau mulai dari mana?',
+      'Siap nemenin hari ini — mau bahas apa?',
+      'Lagi kepikiran project apa sekarang?',
+    ];
+    return greetings[Math.floor(Math.random() * greetings.length)];
+  });
   const [artifactPanel, setArtifactPanel] = useState<{
     title: string;
     lang: string;
@@ -1262,8 +1274,12 @@ export function WorkspacePage({ surface = 'chat' }: { surface?: 'chat' | 'office
             )}
             <div className="chat-messages" ref={chatMessagesRef}>
               {messages.length === 0 ? (
-                <div className="text-sm text-muted" style={{ margin: 'auto', textAlign: 'center' }}>
-                  Belum ada pesan di channel ini. Mulai percakapan di bawah.
+                <div className="lumia-empty-greeting">
+                  <div className="lumia-greeting-row">
+                    <HermesLogoMark size={40} theme={theme} />
+                    <h2 className="lumia-greeting-text">{greeting}</h2>
+                  </div>
+                  <p className="lumia-greeting-sub">One Companion. Endless Possibilities.</p>
                 </div>
               ) : (
                 messages.map((m, idx) => {

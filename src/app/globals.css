@@ -5,40 +5,42 @@
    ========================================================================== */
 
 :root {
-  /* Quiet Studio / Clean Workpaper Palette */
-  --frame-bg: #faf9f6;
+  /* LUMIA Brand Identity — Light Mode */
+  --frame-bg: #fafaf9;
   --frame-glow-a: transparent;
   --frame-glow-b: transparent;
 
   --sheet: #ffffff;
-  --sheet-soft: #f3f2ee;
-  --sheet-hover: #ebeae4;
-  --sheet-disabled: #f4f3ef;
+  --sheet-soft: #f0eef2;
+  --sheet-hover: #e7e3ec;
+  --sheet-disabled: #f4f2f6;
 
-  --ink: #18181b;
-  --ink-secondary: #52525b;
-  --ink-muted: #71717a;
-  --ink-disabled: #a1a1aa;
+  --ink: #25232a;
+  --ink-secondary: #77747d;
+  --ink-muted: #77747d;
+  --ink-disabled: #a6a0ae;
 
-  --ticker-bg: #18181b;
-  --ticker-surface: #27272a;
-  --ticker-ink: #faf9f6;
-  --ticker-muted: #a1a1aa;
+  --ticker-bg: #201d26;
+  --ticker-surface: #292530;
+  --ticker-ink: #f5f2f7;
+  --ticker-muted: #a6a0ae;
 
-  --hairline: rgba(24, 24, 27, 0.10);
-  --hairline-input: rgba(24, 24, 27, 0.18);
+  --hairline: #e8e4eb;
+  --hairline-input: #d9d3df;
 
   --mint: #15803d;
   --mint-tint: #f0fdf4;
   --mint-ink: #166534;
 
-  --coral: #1d4ed8;
-  --coral-tint: #eff4ff;
-  --coral-ink: #1e40af;
+  --coral: #d99d35;
+  --coral-tint: rgba(217, 157, 53, 0.14);
+  --coral-ink: #9a6b16;
 
-  --sky: #1d4ed8;
-  --sky-tint: #eff4ff;
-  --sky-ink: #1e40af;
+  --sky: #65358a;
+  --sky-tint: rgba(101, 53, 138, 0.10);
+  --sky-ink: #65358a;
+
+  --lumia-secondary: #b98dd8;
 
   --sun: #b45309;
   --sun-tint: #fffbeb;
@@ -2319,4 +2321,144 @@ textarea.chat-capsule-input {
     min-width: 0;
     z-index: 25;
   }
+}
+
+
+/* ==========================================================================
+   LUMIA Dark Mode & Empty Greeting
+   ========================================================================== */
+html[data-theme='dark'],
+.app-shell[data-theme='dark'] {
+  --frame-bg: #17151c;
+  --sheet: #201d26;
+  --sheet-soft: #292530;
+  --sheet-hover: #322d3b;
+  --sheet-disabled: #24202b;
+
+  --ink: #f5f2f7;
+  --ink-secondary: #a6a0ae;
+  --ink-muted: #a6a0ae;
+  --ink-disabled: #6e6878;
+
+  --hairline: #39333f;
+  --hairline-input: #4a4252;
+
+  --sky: #b98dd8;
+  --sky-tint: rgba(185, 141, 216, 0.16);
+  --sky-ink: #b98dd8;
+
+  --coral: #e6b85c;
+  --coral-tint: rgba(230, 184, 92, 0.16);
+  --coral-ink: #e6b85c;
+
+  --lumia-secondary: #9460bb;
+
+  --mint: #34d399;
+  --mint-tint: rgba(52, 211, 153, 0.14);
+  --mint-ink: #6ee7b7;
+
+  --danger: #f87171;
+  --danger-tint: rgba(248, 113, 113, 0.14);
+  --danger-ink: #fca5a5;
+}
+
+.app-shell[data-theme='dark'][data-mode='Deep'] {
+  --frame-bg: #141218;
+}
+
+.app-shell[data-theme='dark'] .drawer,
+.app-shell[data-theme='dark'] .modal-card,
+.app-shell[data-theme='dark'] .soft-btn,
+.app-shell[data-theme='dark'] .top-pill,
+.app-shell[data-theme='dark'] .circle-btn,
+.app-shell[data-theme='dark'] .input,
+.app-shell[data-theme='dark'] .textarea,
+.app-shell[data-theme='dark'] .select {
+  background: var(--sheet-soft);
+  color: var(--ink);
+  border-color: var(--hairline);
+}
+
+.app-shell[data-theme='dark'] .soft-btn--ink,
+.app-shell[data-theme='dark'] .chat-capsule-send,
+.app-shell[data-theme='dark'] .segmented-item.is-active {
+  background: var(--sky);
+  color: #17151c;
+}
+
+.app-shell[data-theme='dark'] .chat-bubble--agent {
+  background: var(--sheet-soft);
+  color: var(--ink);
+  border-color: var(--hairline);
+}
+
+.app-shell[data-theme='dark'] .chat-bubble--user {
+  background: #65358a;
+  color: #f5f2f7;
+}
+
+.app-shell[data-theme='dark'] .chat-capsule {
+  background: var(--sheet-soft);
+  border-color: var(--hairline);
+}
+
+.lumia-empty-greeting {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 12px;
+  padding: 24px 16px;
+}
+
+.lumia-greeting-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.lumia-greeting-text {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(1.6rem, 3vw, 2.25rem);
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  margin: 0;
+}
+
+.lumia-greeting-sub {
+  font-size: 0.85rem;
+  color: var(--ink-secondary);
+  margin: 0;
+}
+
+.app-shell[data-theme='dark'] .soft-stat-card--dark {
+  background: #292530;
+  color: #f5f2f7;
+  border: 1px solid #39333f;
+}
+
+.app-shell[data-theme='dark'] .toast {
+  background: #292530;
+  color: #f5f2f7;
+  border: 1px solid #39333f;
+}
+
+.app-shell[data-theme='dark'] .mode-pill-btn.is-active {
+  background: var(--sky);
+  color: #17151c;
+}
+
+.app-shell[data-theme='dark'] .calendar-day.has-note {
+  background: rgba(230, 184, 92, 0.22);
+  color: #e6b85c;
+}
+
+.app-shell[data-theme='dark'] .calendar-day.is-active {
+  background: var(--sky);
+  color: #17151c;
 }

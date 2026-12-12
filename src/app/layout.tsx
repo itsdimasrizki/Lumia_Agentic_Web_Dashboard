@@ -21,8 +21,8 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'Hermes Workspace',
-  description: 'Modern personal AI agent studio',
+  title: 'LUMIA',
+  description: 'LUMIA — One Companion. Endless Possibilities.',
 };
 
 export default function RootLayout({

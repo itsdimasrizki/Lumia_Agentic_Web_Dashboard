@@ -73,17 +73,22 @@ export function AgentAvatar({
 /**
  * Modern Minimalist Hermes Wing-Spark Badge
  */
-export function HermesLogoMark() {
+export function HermesLogoMark({
+  size = 28,
+  theme = 'light',
+}: {
+  size?: number;
+  theme?: 'light' | 'dark';
+}) {
   return (
-    <span className="brand-badge" aria-hidden="true">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-        <path
-          d="M4 13.5C7.2 7.5 13.2 4.5 20 5C18.5 9.2 15.6 12.2 11.4 13.5H17.5C15.8 17 12.2 19.2 7.2 19.5C8.4 17.1 8.8 15.2 8.4 13.5H4Z"
-          fill="#ffffff"
-        />
-        <circle cx="18.5" cy="17.5" r="2.2" fill="#ff6b4a" />
-      </svg>
-    </span>
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={theme === 'dark' ? '/logo-dark.png' : '/logo-light.png'}
+      alt="LUMIA"
+      width={size}
+      height={size}
+      style={{ width: size, height: size, objectFit: 'contain', display: 'block', flexShrink: 0 }}
+    />
   );
 }
 

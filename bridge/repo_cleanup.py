@@ -176,7 +176,12 @@ def archive_and_cleanup(days: int = 3, dry_run: bool = False) -> list[dict[str, 
         ]
         if not dry_run:
             projects_dir.mkdir(parents=True, exist_ok=True)
-            note_path.write_text("\n".join(md), encoding="utf-8")
+            section = "\n".join(md)
+            if note_path.exists():
+                existing = note_path.read_text(encoding="utf-8", errors="replace").rstrip()
+                note_path.write_text(existing + "\n\n---\n\n" + section, encoding="utf-8")
+            else:
+                note_path.write_text(section, encoding="utf-8")
             shutil.rmtree(entry)
 
         results.append({"repo": entry.name, "note": str(note_path), "last_touched": last_touched})

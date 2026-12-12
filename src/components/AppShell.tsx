@@ -19,6 +19,8 @@ import {
   Check,
   Pencil,
   Trash2,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import { useWorkspace, formatTokenCount } from '@/context/WorkspaceContext';
 import type { PageKey } from '@/types/hermes';
@@ -53,6 +55,8 @@ export function AppShell() {
     toasts,
     showToast,
     addActivityLog,
+    theme,
+    toggleTheme,
     navigateTo,
     bridgeReachable,
     gatewayUp,
@@ -101,6 +105,12 @@ export function AppShell() {
       activeSessionId: sessionId,
       currentPage: 'workspace',
     }));
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('page');
+      url.searchParams.set('session', sessionId);
+      window.history.replaceState({}, '', url.toString());
+    }
     loadSessionHistory(sessionId, state.activeChannel || 'group');
     showToast(`Sesi aktif: ${sess?.title || sessionId}`);
     setOpenDrawer('none');
@@ -132,7 +142,7 @@ export function AppShell() {
   };
 
   return (
-    <div className="app-shell" data-mode={state.mode}>
+    <div className="app-shell" data-mode={state.mode} data-theme={theme}>
       {/* Floating Pill Command Bar */}
       <header className="app-header">
         <div className="header-left">
@@ -152,8 +162,8 @@ export function AppShell() {
               className="brand-btn"
               onClick={() => handleNavClick('workspace')}
             >
-              <HermesLogoMark />
-              <span>Hermes</span>
+              <HermesLogoMark size={26} theme={theme} />
+              <span>LUMIA</span>
             </button>
 
             {state.currentPage !== 'workspace' && (
@@ -175,6 +185,15 @@ export function AppShell() {
         </div>
 
         <div className="header-right">
+          <button
+            type="button"
+            className="circle-btn"
+            onClick={toggleTheme}
+            aria-label={theme === 'dark' ? 'Beralih ke Light Mode' : 'Beralih ke Dark Mode'}
+            title={theme === 'dark' ? 'Light Mode' : 'Dark Mode'}
+          >
+            {theme === 'dark' ? <Sun size={15} strokeWidth={2} /> : <Moon size={15} strokeWidth={2} />}
+          </button>
           <div className="mode-pill-switch" role="group" aria-label="Inference mode">
             <button
               type="button"
