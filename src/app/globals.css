@@ -2462,3 +2462,9 @@ html[data-theme='dark'],
   background: var(--sky);
   color: #17151c;
 }
+
+html[data-theme='dark'] ::selection,
+.app-shell[data-theme='dark'] ::selection {
+  background: #65358a;
+  color: #f5f2f7;
+}

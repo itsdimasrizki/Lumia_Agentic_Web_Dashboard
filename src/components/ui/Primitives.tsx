@@ -84,10 +84,20 @@ export function HermesLogoMark({
     // eslint-disable-next-line @next/next/no-img-element
     <img
       src={theme === 'dark' ? '/logo-dark.png' : '/logo-light.png'}
-      alt="LUMIA"
+      alt="Lumia"
       width={size}
       height={size}
-      style={{ width: size, height: size, objectFit: 'contain', display: 'block', flexShrink: 0 }}
+      draggable={false}
+      onDragStart={(e) => e.preventDefault()}
+      style={{
+        width: size,
+        height: size,
+        objectFit: 'contain',
+        display: 'block',
+        flexShrink: 0,
+        userSelect: 'none',
+        WebkitUserDrag: 'none',
+      } as React.CSSProperties}
     />
   );
 }

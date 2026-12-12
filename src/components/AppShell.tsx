@@ -86,6 +86,16 @@ export function AppShell() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const activeSess = state.sessions.find((s) => s.id === state.activeSessionId);
+    if (state.currentPage === 'workspace') {
+      document.title = activeSess?.title ? `Lumia - ${activeSess.title}` : 'Lumia';
+    } else {
+      document.title = `Lumia - ${currentMeta.label}`;
+    }
+  }, [state.currentPage, state.activeSessionId, state.sessions, currentMeta.label]);
+
   const handleNavClick = (key: PageKey) => {
     navigateTo(key);
     setOpenDrawer('none');
@@ -163,7 +173,7 @@ export function AppShell() {
               onClick={() => handleNavClick('workspace')}
             >
               <HermesLogoMark size={26} theme={theme} />
-              <span>LUMIA</span>
+              <span>Lumia</span>
             </button>
 
             {state.currentPage !== 'workspace' && (

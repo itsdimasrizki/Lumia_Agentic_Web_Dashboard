@@ -195,9 +195,9 @@ export function WorkspacePage({ surface = 'chat' }: { surface?: 'chat' | 'office
       'Begadang lagi?',
       'Halo, apa kabar?',
       'Mau bikin apa hari ini?',
-      'Ada ide yang mau kita wujudkan?',
-      'Pelan-pelan aja, mau mulai dari mana?',
-      'Siap nemenin hari ini — mau bahas apa?',
+      'Ada ide yang mau dikerjain sekarang?',
+      'Mau mulai dari mana hari ini?',
+      'Santai aja, mau bahas apa?',
       'Lagi kepikiran project apa sekarang?',
     ];
     return greetings[Math.floor(Math.random() * greetings.length)];

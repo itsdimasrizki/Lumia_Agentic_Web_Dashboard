@@ -21,8 +21,8 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'LUMIA',
-  description: 'LUMIA — One Companion. Endless Possibilities.',
+  title: 'Lumia',
+  description: 'Lumia — One Companion. Endless Possibilities.',
 };
 
 export default function RootLayout({
