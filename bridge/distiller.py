@@ -69,7 +69,8 @@ def distill_day(
     date_str: Optional[str] = None,
     hermes_home: Optional[Path] = None,
     vault_root: Optional[Path] = None,
-) -> Path:
+    skip_empty: bool = False,
+) -> Optional[Path]:
     """Distill logs/sessions/<date>.log into <vault_root>/01-Daily/<date>.md."""
     hh = hermes_home or _hermes_home()
     vr = vault_root or _vault_root()
@@ -90,6 +91,8 @@ def distill_day(
                 records.append({"agent_id": "unknown", "prompt": line, "response": "", "status": "raw"})
 
     if not records:
+        if skip_empty:
+            return None
         body = (
             f"# Catatan Harian — {target_date}\n\n"
             f"Tidak ada aktivitas pada {target_date}.\n"
@@ -127,9 +130,10 @@ def distill_day(
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Hermes Nightly Distiller")
     parser.add_argument("--date", help="Target date YYYY-MM-DD (default: today WIB)")
+    parser.add_argument("--skip-empty", action="store_true", help="Skip writing daily note when there is no activity")
     args = parser.parse_args(argv)
-    out = distill_day(date_str=args.date)
-    print(f"Distilled to {out}")
+    out = distill_day(date_str=args.date, skip_empty=args.skip_empty)
+    print(f"Distilled to {out}" if out else "No activity; skipped daily note")
     return 0
 
 
