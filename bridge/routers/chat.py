@@ -189,25 +189,18 @@ def _append_session_message(session_id: str, role: str, content: str, agent_id: 
         _save_sessions_locked(store)
 
 
-def _recent_session_context(session_id: str, target_agent_id: str, *, limit: int = 12, max_chars: int = 4000) -> str:
-    """Compact transcript for cross-agent context.
+def _session_transcript(session_id: str, *, limit: int = 12, max_chars: int = 4000) -> str:
+    """Compact transcript used to bootstrap a new shared gateway session.
 
-    Gateway history is per agent (``<web-session>__<agent-id>``), so a group
-    message routed to a different agent loses the prior thread. Inject the
-    recent web-session transcript when the last speaker is another agent;
-    same-agent turns already have their own gateway history.
+    A web session now maps to one gateway session (no per-agent suffix), so all
+    agents share the same history. Existing web sessions may predate that
+    switch; when the gateway session is first created, seed it from the
+    transcript already stored by the bridge.
     """
     with _SESSIONS_LOCK:
         messages = list(_load_sessions_locked().get(session_id, {}).get("messages", []))
     if messages and messages[-1].get("role") == "user":
         messages = messages[:-1]  # current turn, already in the gateway payload
-    last_agent = next(
-        (str(m.get("agent_id") or "") for m in reversed(messages)
-         if m.get("role") == "assistant" and m.get("agent_id")),
-        "",
-    )
-    if not last_agent or last_agent == target_agent_id:
-        return ""
 
     lines: list[str] = []
     for m in messages[-limit:]:
@@ -252,7 +245,8 @@ async def _gateway_stream(
         return
 
     agent_id = str(target_agent.get("id") or "agent-lead-01")
-    gw_session_id = f"{session_id}__{agent_id}"
+    # One gateway session per web session: every agent sees the same thread.
+    gw_session_id = session_id
     resolved_model = _resolve_agent_model(target_agent)
     persona = target_agent.get("persona_prompt")
     mem_folder = str(target_agent.get("memory_folder") or "").strip()
@@ -279,9 +273,6 @@ async def _gateway_stream(
             )
             system_msg = (system_msg + add_note).strip()
 
-    if session_context:
-        system_msg = (system_msg + "\n\n" + session_context).strip()
-
     headers = {"Authorization": f"Bearer {api_key}", "Accept": "text/event-stream"}
     payload: dict[str, Any] = {"message": message, "mode": mode or "fast"}
     if resolved_model:
@@ -303,17 +294,17 @@ async def _gateway_stream(
     }
     try:
         async with httpx.AsyncClient(timeout=None) as client:
-            # Ensure per-agent session exists in hermes-gateway (201 created, 409 already exists)
-            create_payload: dict[str, Any] = {"id": gw_session_id}
-            if system_msg:
-                create_payload["system_prompt"] = system_msg
-            if resolved_model:
-                create_payload["model"] = resolved_model
-            await client.post(
+            # One shared session per web session; 201 means new, 409 means it
+            # already has history. Leave model/system prompt per-request so
+            # different agents can share the same thread.
+            create_resp = await client.post(
                 f"{_GATEWAY_URL}/api/sessions",
-                json=create_payload,
+                json={"id": gw_session_id},
                 headers={"Authorization": f"Bearer {api_key}"},
             )
+            if create_resp.status_code == 201 and session_context:
+                base = str(payload.get("system_message") or "")
+                payload["system_message"] = (base + "\n\n" + session_context).strip()
 
             async with client.stream("POST", url, json=payload, headers=headers) as resp:
                 if resp.status_code >= 400:
@@ -355,11 +346,18 @@ async def _gateway_stream(
                             remember_gateway_approval(run_id, request_id)
                             description = str(chunk.get("description") or "").strip()
                             command = str(chunk.get("command") or chunk.get("summary") or chunk.get("reason") or "").strip()
+                            preview = str(chunk.get("preview") or "").strip()
                             summary = description or command or "Perlu persetujuan eksekusi"
-                            details = "\n\n".join(part for part in (description, command) if part)
+                            detail_parts = [part for part in (description, command) if part]
+                            if preview:
+                                detail_parts.append(f"Preview:\n{preview}")
+                            details = "\n\n".join(detail_parts)
                             payload = {
                                 key: chunk.get(key)
-                                for key in ("command", "description", "pattern_key", "pattern_keys", "choices", "request_id")
+                                for key in (
+                                    "command", "description", "preview",
+                                    "pattern_key", "pattern_keys", "choices", "request_id",
+                                )
                                 if chunk.get(key) is not None
                             }
                             yield {
@@ -368,7 +366,7 @@ async def _gateway_stream(
                                     "action_id": f"gw__{run_id}",
                                     "kind": "gateway_approval",
                                     "summary": redact_text(summary)[:300],
-                                    "details": redact_text(details or summary)[:2000],
+                                    "details": redact_text(details or summary)[:12000],
                                     "expires_at": "",
                                     "request_id": request_id,
                                     "payload": payload,
@@ -494,7 +492,7 @@ async def _stream_chat(
     agents: Optional[list[dict[str, Any]]] = None,
 ) -> AsyncIterator[str]:
     _append_session_message(session_id, "user", message)
-    session_context = _recent_session_context(session_id, str(target_agent.get("id") or ""))
+    session_context = _session_transcript(session_id)
     if delegation and delegation[0] != delegation[1]:
         yield _sse("delegation", {"from_agent_id": delegation[0], "to_agent_id": delegation[1]})
 

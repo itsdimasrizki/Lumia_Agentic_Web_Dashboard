@@ -138,15 +138,15 @@ class ChatRouterTests(unittest.TestCase):
         self.assertEqual(r_hist.status_code, 200)
         self.assertGreaterEqual(len(r_hist.json()["messages"]), 2)
 
-    def test_recent_session_context_only_crosses_agents(self):
+    def test_session_transcript_contains_previous_turns(self):
         sid = "ses_ctx"
         chat_router._append_session_message(sid, "user", "jawaban B")
         chat_router._append_session_message(sid, "assistant", "Pertanyaan A?", agent_id="agent-lead-01")
 
-        cross = chat_router._recent_session_context(sid, "agent-server-6566")
-        self.assertIn("Pertanyaan A?", cross)
-        self.assertIn("jawaban B", cross)
-        self.assertEqual(chat_router._recent_session_context(sid, "agent-lead-01"), "")
+        transcript = chat_router._session_transcript(sid)
+        self.assertIn("Pertanyaan A?", transcript)
+        self.assertIn("jawaban B", transcript)
+        self.assertIn("@agent-lead-01", transcript)
 
     def test_group_turn_passes_cross_agent_context(self):
         captured = {}
