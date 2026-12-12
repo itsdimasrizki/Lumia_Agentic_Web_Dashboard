@@ -2169,3 +2169,62 @@ textarea.chat-capsule-input {
   font-family: inherit;
   padding: 4px 0;
 }
+
+.chat-inline-code {
+  font-family: var(--font-code);
+  font-size: 0.84em;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(128, 128, 128, 0.16);
+}
+
+.chat-md-link {
+  color: var(--sky);
+  text-decoration: underline;
+  word-break: break-all;
+}
+
+.chat-code-block {
+  margin: 8px 0;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #18181b;
+  color: #f4f4f5;
+}
+
+.chat-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 10px;
+  background: #27272a;
+  font-size: 0.72rem;
+  color: #a1a1aa;
+}
+
+.chat-code-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: transparent;
+  border: none;
+  color: #e4e4e7;
+  font-size: 0.72rem;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.chat-code-copy:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.chat-code-pre {
+  margin: 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+  font-family: var(--font-code);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}

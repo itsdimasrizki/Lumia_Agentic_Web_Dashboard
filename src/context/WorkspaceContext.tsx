@@ -235,6 +235,7 @@ interface WorkspaceContextValue {
   loadSessionHistory: (sessionId: string, channel?: string) => Promise<void>;
   createNewSession: (title?: string) => Promise<string | null>;
   renameSession: (sessionId: string, title: string) => Promise<boolean>;
+  deleteSession: (sessionId: string) => Promise<boolean>;
   refreshSkills: () => Promise<void>;
   refreshMemory: () => Promise<void>;
   openVaultFile: (relPath: string) => Promise<VaultNote | null>;
@@ -463,6 +464,36 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         return true;
       } catch (err: unknown) {
         showToast(err instanceof Error ? err.message : 'Gagal mengubah nama sesi');
+        return false;
+      }
+    },
+    [readOnly, showToast]
+  );
+
+  const deleteSession = useCallback(
+    async (sessionId: string): Promise<boolean> => {
+      if (readOnly) {
+        showToast('Mode read-only: tidak bisa menghapus sesi');
+        return false;
+      }
+      try {
+        await apiRequest(`/api/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' });
+        setState((prev) => {
+          const nextSessions = prev.sessions.filter((s) => s.id !== sessionId);
+          const nextActive =
+            prev.activeSessionId === sessionId ? nextSessions[0]?.id || '' : prev.activeSessionId;
+          const nextMsgs = { ...prev.messagesBySession };
+          delete nextMsgs[sessionId];
+          return {
+            ...prev,
+            sessions: nextSessions,
+            activeSessionId: nextActive,
+            messagesBySession: nextMsgs,
+          };
+        });
+        return true;
+      } catch (err: unknown) {
+        showToast(err instanceof Error ? err.message : 'Gagal menghapus sesi');
         return false;
       }
     },
@@ -845,6 +876,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         loadSessionHistory,
         createNewSession,
         renameSession,
+        deleteSession,
         refreshSkills,
         refreshMemory,
         openVaultFile,

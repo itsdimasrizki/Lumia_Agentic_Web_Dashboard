@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { PanelLeft, Send, X, MessageSquare, Trash2, Paperclip, FileText, CornerUpLeft, Pencil, Square } from 'lucide-react';
+import { PanelLeft, Send, X, MessageSquare, Trash2, Paperclip, FileText, CornerUpLeft, Pencil, Square, Copy, Check } from 'lucide-react';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import type { Employee, ChatMessage, ChatAttachment } from '@/types/hermes';
 import { AgentAvatar } from '@/components/ui/Primitives';
@@ -87,6 +87,86 @@ function StudioDesk({ x, y, screenColor = '#0ea5e9' }: { x: number; y: number; s
       <rect x="21" y="-4" width="26" height="6" rx="2" fill={screenColor} fillOpacity="0.85" />
       <rect x="29" y="7" width="10" height="3" rx="1.5" fill="#dfe4ec" />
     </g>
+  );
+}
+
+
+function renderInlineMarkdown(text: string): React.ReactNode[] {
+  const tokenRe = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*|\[[^\]]+\]\(https?:\/\/[^\s)]+\))/g;
+  const parts: React.ReactNode[] = [];
+  let last = 0;
+  let match: RegExpExecArray | null;
+  let k = 0;
+  while ((match = tokenRe.exec(text)) !== null) {
+    if (match.index > last) {
+      parts.push(text.slice(last, match.index));
+    }
+    const tok = match[0];
+    if (tok.startsWith('`') && tok.endsWith('`')) {
+      parts.push(<code key={k++} className="chat-inline-code">{tok.slice(1, -1)}</code>);
+    } else if (tok.startsWith('**') && tok.endsWith('**')) {
+      parts.push(<strong key={k++}>{tok.slice(2, -2)}</strong>);
+    } else if (tok.startsWith('*') && tok.endsWith('*')) {
+      parts.push(<em key={k++}>{tok.slice(1, -1)}</em>);
+    } else if (tok.startsWith('[')) {
+      const mLink = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(tok);
+      if (mLink) {
+        parts.push(
+          <a key={k++} href={mLink[2]} target="_blank" rel="noopener noreferrer" className="chat-md-link">
+            {mLink[1]}
+          </a>
+        );
+      } else {
+        parts.push(tok);
+      }
+    }
+    last = tokenRe.lastIndex;
+  }
+  if (last < text.length) parts.push(text.slice(last));
+  return parts;
+}
+
+function CodeBlock({ lang, code }: { lang: string; code: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="chat-code-block">
+      <div className="chat-code-head">
+        <span className="mono">{lang || 'code'}</span>
+        <button
+          type="button"
+          className="chat-code-copy"
+          onClick={() => {
+            if (typeof navigator !== 'undefined' && navigator.clipboard) {
+              navigator.clipboard.writeText(code).catch(() => {});
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1500);
+            }
+          }}
+        >
+          {copied ? <Check size={12} /> : <Copy size={12} />}
+          <span>{copied ? 'Copied' : 'Copy'}</span>
+        </button>
+      </div>
+      <pre className="chat-code-pre"><code>{code}</code></pre>
+    </div>
+  );
+}
+
+function ChatMarkdown({ content }: { content: string }) {
+  const segments = content.split(/(```[a-zA-Z0-9_-]*\n[\s\S]*?```)/g);
+  return (
+    <>
+      {segments.map((seg, i) => {
+        if (seg.startsWith('```') && seg.endsWith('```')) {
+          const inner = seg.slice(3, -3);
+          const nl = inner.indexOf('\n');
+          const lang = nl >= 0 ? inner.slice(0, nl).trim() : '';
+          const code = nl >= 0 ? inner.slice(nl + 1).replace(/\n$/, '') : inner;
+          return <CodeBlock key={i} lang={lang} code={code} />;
+        }
+        return <React.Fragment key={i}>{renderInlineMarkdown(seg)}</React.Fragment>;
+      })}
+    </>
   );
 }
 
@@ -1181,7 +1261,7 @@ export function WorkspacePage({ surface = 'chat' }: { surface?: 'chat' | 'office
                             )}
                           </div>
                         )}
-                        <div className="chat-bubble-body">{m.text}</div>
+                        <div className="chat-bubble-body"><ChatMarkdown content={m.text} /></div>
                         <div className="chat-bubble-actions">
                           <button
                             type="button"

@@ -18,6 +18,7 @@ import {
   Activity,
   Check,
   Pencil,
+  Trash2,
 } from 'lucide-react';
 import { useWorkspace, formatTokenCount } from '@/context/WorkspaceContext';
 import type { PageKey } from '@/types/hermes';
@@ -62,6 +63,7 @@ export function AppShell() {
     onConfirmResolved,
     createNewSession,
     renameSession,
+    deleteSession,
     loadSessionHistory,
   } = useWorkspace();
   const [openDrawer, setOpenDrawer] = useState<'none' | 'nav' | 'sessions'>('none');
@@ -457,6 +459,24 @@ export function AppShell() {
                               }}
                             >
                               <Pencil size={13} strokeWidth={1.9} />
+                            </button>
+                          )}
+                          {!readOnly && (
+                            <button
+                              type="button"
+                              className="circle-btn circle-btn--sm circle-btn--ghost"
+                              aria-label={`Hapus ${s.title}`}
+                              title="Hapus sesi"
+                              onClick={async (e) => {
+                                e.stopPropagation();
+                                if (typeof window !== 'undefined' && !window.confirm(`Hapus sesi "${s.title}"?`)) {
+                                  return;
+                                }
+                                const ok = await deleteSession(s.id);
+                                if (ok) showToast(`Sesi dihapus: ${s.title}`);
+                              }}
+                            >
+                              <Trash2 size={13} strokeWidth={1.9} />
                             </button>
                           )}
                         </>

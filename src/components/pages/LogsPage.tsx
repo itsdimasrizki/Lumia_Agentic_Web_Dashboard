@@ -22,6 +22,7 @@ export function LogsPage() {
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState('');
   const [autoRefresh, setAutoRefresh] = useState(true);
+  const [hideHealth, setHideHealth] = useState(true);
 
   const loadLogs = useCallback(
     async (cat: LogCategory) => {
@@ -50,9 +51,13 @@ export function LogsPage() {
   }, [category, autoRefresh, loadLogs]);
 
   const q = query.trim().toLowerCase();
-  const filtered = q
-    ? entries.filter((e) => e.line.toLowerCase().includes(q) || e.source.toLowerCase().includes(q))
-    : entries;
+  const filtered = entries.filter((e) => {
+    if (hideHealth && e.line.includes('/api/system/health') && e.line.includes('200 OK')) {
+      return false;
+    }
+    if (!q) return true;
+    return e.line.toLowerCase().includes(q) || e.source.toLowerCase().includes(q);
+  });
 
   return (
     <section className="fluid-sheet" style={{ height: '100%' }}>
@@ -78,6 +83,15 @@ export function LogsPage() {
               </button>
             ))}
           </div>
+
+          <button
+            type="button"
+            className={`soft-btn soft-btn--sm ${hideHealth ? 'soft-btn--ink' : ''}`}
+            onClick={() => setHideHealth((v) => !v)}
+            title="Sembunyikan polling /api/system/health 200 OK"
+          >
+            <span>{hideHealth ? 'Hide Healthcheck' : 'Show Healthcheck'}</span>
+          </button>
 
           <button
             type="button"
