@@ -320,7 +320,7 @@ def _build_provider_auth_url(cfg: dict[str, Any], state: str) -> Optional[str]:
     qs.setdefault("response_type", "code")
     if cfg.get("client_id") and "client_id" not in qs:
         qs["client_id"] = str(cfg["client_id"])
-    public_base = os.environ.get("PUBLIC_BRIDGE_URL", "https://vm-hermes.tail754ac4.ts.net").rstrip("/")
+    public_base = os.environ.get("PUBLIC_BRIDGE_URL", "http://127.0.0.1:8787").rstrip("/")
     qs.setdefault("redirect_uri", str(cfg.get("redirect_uri") or f"{public_base}/api/mcp/oauth/callback"))
     new_query = urllib.parse.urlencode(qs)
     return urllib.parse.urlunparse(parsed._replace(query=new_query))
