@@ -184,7 +184,7 @@ function ChatMarkdown({ content, onOpenPanel }: { content: string; onOpenPanel?:
 }
 
 export function WorkspacePage({ surface = 'chat' }: { surface?: 'chat' | 'office' }) {
-  const { state, setState, addActivityLog, showToast, motionMapRef, readOnly, createNewSession, theme } = useWorkspace();
+  const { state, setState, addActivityLog, showToast, motionMapRef, readOnly, createNewSession, theme, authRequired, openLoginModal } = useWorkspace();
   const [streaming, setStreaming] = useState(false);
   const [streamingStatus, setStreamingStatus] = useState<string | null>(null);
   const [chatInput, setChatInput] = useState('');
@@ -655,6 +655,7 @@ export function WorkspacePage({ surface = 'chat' }: { surface?: 'chat' | 'office
   const handleChatSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const text = chatInput.trim();
+    if (authRequired) { openLoginModal(); return; }
     if ((!text && attachments.length === 0) || streaming || readOnly) return;
     const currentAttachments = [...attachments];
 

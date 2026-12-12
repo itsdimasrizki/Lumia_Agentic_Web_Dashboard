@@ -204,6 +204,12 @@ interface WorkspaceContextValue {
   showToast: (message: string) => void;
   addActivityLog: (text: string) => void;
   theme: 'light' | 'dark';
+  authUser: string | null;
+  authRequired: boolean;
+  loginModalOpen: boolean;
+  openLoginModal: () => void;
+  closeLoginModal: () => void;
+  logout: () => Promise<void>;
   toggleTheme: () => void;
   navigateTo: (page: PageKey) => void;
   motionMapRef: React.MutableRefObject<Record<string, AgentMotion>>;
@@ -252,6 +258,36 @@ const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<HermesState>(INITIAL_STATE);
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const [authUser, setAuthUser] = useState<string | null>(null);
+  const [authRequired, setAuthRequired] = useState(false);
+  const [loginModalOpen, setLoginModalOpen] = useState(false);
+
+  const openLoginModal = useCallback(() => setLoginModalOpen(true), []);
+  const closeLoginModal = useCallback(() => setLoginModalOpen(false), []);
+  const logout = useCallback(async () => {
+    await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    setAuthUser(null);
+    setAuthRequired(true);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    fetch('/api/auth/me')
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.githubConfigured && !d.authenticated) {
+          setAuthRequired(true);
+          setAuthUser(null);
+        } else {
+          setAuthRequired(false);
+          setAuthUser(d.username || null);
+        }
+      })
+      .catch(() => {});
+    const onAuthReq = () => setLoginModalOpen(true);
+    window.addEventListener('lumia:auth-required', onAuthReq);
+    return () => window.removeEventListener('lumia:auth-required', onAuthReq);
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -910,6 +946,12 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         showToast,
         addActivityLog,
         theme,
+        authUser,
+        authRequired,
+        loginModalOpen,
+        openLoginModal,
+        closeLoginModal,
+        logout,
         toggleTheme,
         navigateTo,
         motionMapRef,

@@ -32,6 +32,7 @@ import { ApiPage } from '@/components/pages/ApiPage';
 import { SystemPage } from '@/components/pages/SystemPage';
 import { LogsPage } from '@/components/pages/LogsPage';
 import { ConfirmModal } from '@/components/ConfirmModal';
+import { Modal } from '@/components/ui/Primitives';
 
 const NAV_ITEMS: Array<{
   key: PageKey;
@@ -57,6 +58,12 @@ export function AppShell() {
     addActivityLog,
     theme,
     toggleTheme,
+    authUser,
+    authRequired,
+    loginModalOpen,
+    openLoginModal,
+    closeLoginModal,
+    logout,
     navigateTo,
     bridgeReachable,
     gatewayUp,
@@ -195,6 +202,25 @@ export function AppShell() {
         </div>
 
         <div className="header-right">
+          {authRequired ? (
+            <button
+              type="button"
+              className="soft-btn soft-btn--ink soft-btn--sm"
+              onClick={openLoginModal}
+            >
+              <span>Login</span>
+            </button>
+          ) : authUser ? (
+            <button
+              type="button"
+              className="top-pill"
+              onClick={logout}
+              title={`Login sebagai @${authUser} — klik untuk logout`}
+            >
+              <span>@{authUser}</span>
+            </button>
+          ) : null}
+
           <button
             type="button"
             className="circle-btn"
@@ -535,6 +561,30 @@ export function AppShell() {
         onClose={closeConfirmModal}
         onResolved={onConfirmResolved}
       />
+
+      <Modal
+        open={loginModalOpen}
+        title="Login dengan GitHub"
+        onClose={closeLoginModal}
+        footer={
+          <>
+            <button type="button" className="soft-btn" onClick={closeLoginModal}>
+              Batal
+            </button>
+            <a
+              href="/api/auth/login"
+              className="soft-btn soft-btn--ink"
+              style={{ textDecoration: 'none' }}
+            >
+              <span>Sign in with GitHub</span>
+            </a>
+          </>
+        }
+      >
+        <p className="text-sm" style={{ margin: 0, lineHeight: 1.55 }}>
+          Mode tamu hanya dapat melihat halaman. Untuk mengirim pesan, mengubah pengaturan, atau menjalankan aksi, silakan login dengan akun GitHub pemilik.
+        </p>
+      </Modal>
 
       {/* Toast Notifications */}
       <div className="toast-container" aria-live="polite">

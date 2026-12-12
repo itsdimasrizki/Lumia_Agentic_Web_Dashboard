@@ -73,6 +73,9 @@ export async function apiRequest<T = unknown>(
     throw new ETagConflictError(parsed?.error?.message || "ETag tidak cocok");
   }
 
+  if (res.status === 401 && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('lumia:auth-required'));
+  }
   if (!res.ok) {
     throw new ApiError(
       res.status,
