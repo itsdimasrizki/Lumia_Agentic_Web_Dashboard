@@ -16,3 +16,7 @@ next-env.d.ts
 
 .env*
 !.env.example
+bridge/.venv/
+bridge/**/__pycache__/
+*.pyc
+*.pyo
