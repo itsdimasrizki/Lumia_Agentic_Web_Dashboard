@@ -1153,7 +1153,7 @@ export function WorkspacePage({ surface = 'chat' }: { surface?: 'chat' | 'office
                         className={`chat-bubble chat-bubble--${m.role === 'user' ? 'user' : 'agent'}`}
                         style={m.kind === 'error' ? { borderColor: 'var(--coral)', color: 'var(--coral)' } : undefined}
                       >
-                        <div className="chat-sender">{m.sender}</div>
+                        <div className="chat-sender">{senderEmp ? senderEmp.handle : m.sender}</div>
                         {m.attachments && m.attachments.length > 0 && (
                           <div className="flex-row" style={{ flexWrap: 'wrap', gap: 6, marginBottom: m.text ? 6 : 0 }}>
                             {m.attachments.map((att, aIdx) =>

@@ -543,6 +543,7 @@ export function ApiPage() {
                   <span className="field-label">New Secret Value (tidak ditampilkan ulang)</span>
                   <input
                     type="password"
+                    autoComplete="new-password"
                     className="input mono"
                     placeholder="Masukkan nilai key baru..."
                     value={newVal}
