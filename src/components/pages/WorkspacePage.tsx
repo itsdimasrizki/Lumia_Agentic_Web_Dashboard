@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { PanelLeft, Send, X, MessageSquare, Trash2, Paperclip, FileText, CornerUpLeft, Pencil, Square, Copy, Check } from 'lucide-react';
+import { PanelLeft, Send, X, MessageSquare, Trash2, Paperclip, FileText, CornerUpLeft, Pencil, Square, Copy, Check, Eye, Download, ExternalLink, GitBranch } from 'lucide-react';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import type { Employee, ChatMessage, ChatAttachment } from '@/types/hermes';
 import { AgentAvatar } from '@/components/ui/Primitives';
@@ -126,15 +126,27 @@ function renderInlineMarkdown(text: string): React.ReactNode[] {
   return parts;
 }
 
-function CodeBlock({ lang, code }: { lang: string; code: string }) {
+function CodeBlock({ lang, code, onOpenPanel }: { lang: string; code: string; onOpenPanel?: (lang: string, code: string) => void }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="chat-code-block">
       <div className="chat-code-head">
         <span className="mono">{lang || 'code'}</span>
-        <button
-          type="button"
-          className="chat-code-copy"
+        <div className="flex-row" style={{ gap: 6 }}>
+          {onOpenPanel && (
+            <button
+              type="button"
+              className="chat-code-copy"
+              onClick={() => onOpenPanel(lang, code)}
+              title="Buka di panel samping (Preview / Edit / Export)"
+            >
+              <Eye size={12} />
+              <span>Preview &amp; Export</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="chat-code-copy"
           onClick={() => {
             if (typeof navigator !== 'undefined' && navigator.clipboard) {
               navigator.clipboard.writeText(code).catch(() => {});
@@ -146,13 +158,14 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
           {copied ? <Check size={12} /> : <Copy size={12} />}
           <span>{copied ? 'Copied' : 'Copy'}</span>
         </button>
+        </div>
       </div>
       <pre className="chat-code-pre"><code>{code}</code></pre>
     </div>
   );
 }
 
-function ChatMarkdown({ content }: { content: string }) {
+function ChatMarkdown({ content, onOpenPanel }: { content: string; onOpenPanel?: (lang: string, code: string) => void }) {
   const segments = content.split(/(```[a-zA-Z0-9_-]*\n[\s\S]*?```)/g);
   return (
     <>
@@ -162,7 +175,7 @@ function ChatMarkdown({ content }: { content: string }) {
           const nl = inner.indexOf('\n');
           const lang = nl >= 0 ? inner.slice(0, nl).trim() : '';
           const code = nl >= 0 ? inner.slice(nl + 1).replace(/\n$/, '') : inner;
-          return <CodeBlock key={i} lang={lang} code={code} />;
+          return <CodeBlock key={i} lang={lang} code={code} onOpenPanel={onOpenPanel} />;
         }
         return <React.Fragment key={i}>{renderInlineMarkdown(seg)}</React.Fragment>;
       })}
@@ -177,6 +190,22 @@ export function WorkspacePage({ surface = 'chat' }: { surface?: 'chat' | 'office
   const [chatInput, setChatInput] = useState('');
   const [replyTo, setReplyTo] = useState<{ sender: string; text: string } | null>(null);
   const [chatDragOver, setChatDragOver] = useState(false);
+  const [artifactPanel, setArtifactPanel] = useState<{
+    title: string;
+    lang: string;
+    content: string;
+    tab: 'preview' | 'edit';
+    actionId?: string;
+    msgId?: string;
+    actionKind?: string;
+    items?: Array<{ id: string; title: string; path?: string; content?: string; diff?: string; checked: boolean }>;
+  } | null>(null);
+  const [exportingDrive, setExportingDrive] = useState(false);
+  const [ghOpen, setGhOpen] = useState(false);
+  const [ghRepoPath, setGhRepoPath] = useState('/home/wortellemez/Hermes-AI');
+  const [ghFilePath, setGhFilePath] = useState('output.txt');
+  const [ghCommitMsg, setGhCommitMsg] = useState('chore: update from Hermes Artifact panel');
+  const [pushingGh, setPushingGh] = useState(false);
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [uploadingFile, setUploadingFile] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -457,6 +486,81 @@ export function WorkspacePage({ surface = 'chat' }: { surface?: 'chat' | 'office
         e.shortName.toLowerCase() === clean ||
         e.name.toLowerCase() === clean
     );
+  };
+
+  const openCodeArtifact = (lang: string, code: string) => {
+    const cleanLang = (lang || 'txt').toLowerCase();
+    const ext = cleanLang === 'html' ? 'html' : cleanLang === 'csv' ? 'csv' : cleanLang === 'markdown' || cleanLang === 'md' ? 'md' : cleanLang;
+    setGhFilePath(`artifact.${ext}`);
+    setArtifactPanel({
+      title: `Preview (${cleanLang})`,
+      lang: cleanLang,
+      content: code,
+      tab: cleanLang === 'html' || cleanLang === 'svg' ? 'preview' : 'edit',
+    });
+  };
+
+  const handleDownloadArtifact = () => {
+    if (!artifactPanel) return;
+    const ext = artifactPanel.lang === 'html' ? 'html' : artifactPanel.lang === 'csv' ? 'csv' : artifactPanel.lang === 'md' || artifactPanel.lang === 'markdown' ? 'md' : artifactPanel.lang || 'txt';
+    const blob = new Blob([artifactPanel.content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `hermes-export.${ext}`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportDrive = async (kind: 'doc' | 'sheet') => {
+    if (!artifactPanel || exportingDrive) return;
+    setExportingDrive(true);
+    try {
+      const res = await fetch('/api/actions/export-drive', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: artifactPanel.title || 'Hermes Export',
+          content: artifactPanel.content,
+          kind,
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body?.error?.message || 'Gagal export ke Google Drive');
+      showToast(`Tersimpan di Google ${kind === 'sheet' ? 'Sheets' : 'Docs'}`);
+      if (body.web_view_link && typeof window !== 'undefined') {
+        window.open(body.web_view_link, '_blank', 'noopener,noreferrer');
+      }
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Gagal export ke Google Drive');
+    } finally {
+      setExportingDrive(false);
+    }
+  };
+
+  const handlePushGithub = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!artifactPanel || pushingGh) return;
+    setPushingGh(true);
+    try {
+      const res = await fetch('/api/actions/push-github', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          repo_path: ghRepoPath,
+          commit_message: ghCommitMsg,
+          files: [{ path: ghFilePath, content: artifactPanel.content }],
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body?.error?.message || 'Gagal push ke GitHub');
+      showToast(body.pushed ? 'Berhasil push ke GitHub' : body.message || 'Tidak ada perubahan');
+      setGhOpen(false);
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Gagal push ke GitHub');
+    } finally {
+      setPushingGh(false);
+    }
   };
 
   const handleResolveInlineAction = async (
@@ -1063,7 +1167,7 @@ export function WorkspacePage({ surface = 'chat' }: { surface?: 'chat' | 'office
   }
 
   return (
-    <div className="workspace-chat-only">
+    <div className={`workspace-chat-only ${artifactPanel ? 'has-artifact-panel' : ''}`}>
       <section className="fluid-sheet chat-sheet">
         <div className="sheet-head">
           <div className="flex-row">
@@ -1200,6 +1304,24 @@ export function WorkspacePage({ surface = 'chat' }: { surface?: 'chat' | 'office
                             </button>
                             <button
                               type="button"
+                              className="soft-btn soft-btn--sm"
+                              onClick={() =>
+                                setArtifactPanel({
+                                  title: `Review: ${pa.kind}`,
+                                  lang: 'txt',
+                                  content: pa.summary,
+                                  tab: 'edit',
+                                  actionId: pa.actionId,
+                                  msgId: m.id || String(idx),
+                                  actionKind: pa.kind,
+                                })
+                              }
+                            >
+                              <Eye size={12} />
+                              <span>Review</span>
+                            </button>
+                            <button
+                              type="button"
                               className="soft-btn soft-btn--sm soft-btn--coral"
                               onClick={() =>
                                 handleResolveInlineAction(state.activeSessionId, state.activeChannel, m.id || String(idx), pa.actionId, 'reject')
@@ -1261,7 +1383,7 @@ export function WorkspacePage({ surface = 'chat' }: { surface?: 'chat' | 'office
                             )}
                           </div>
                         )}
-                        <div className="chat-bubble-body"><ChatMarkdown content={m.text} /></div>
+                        <div className="chat-bubble-body"><ChatMarkdown content={m.text} onOpenPanel={openCodeArtifact} /></div>
                         <div className="chat-bubble-actions">
                           <button
                             type="button"
@@ -1425,6 +1547,166 @@ export function WorkspacePage({ surface = 'chat' }: { surface?: 'chat' | 'office
           </div>
         </div>
       </section>
+
+      {artifactPanel && (
+        <aside className="artifact-panel" aria-label="Artifact Preview & Export">
+          <div className="artifact-panel-head">
+            <div style={{ minWidth: 0 }}>
+              <strong style={{ fontSize: '0.9rem', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {artifactPanel.title}
+              </strong>
+            </div>
+            <div className="flex-row" style={{ gap: 6 }}>
+              <div className="segmented" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={artifactPanel.tab === 'preview'}
+                  className={`segmented-item ${artifactPanel.tab === 'preview' ? 'is-active' : ''}`}
+                  onClick={() => setArtifactPanel((p) => (p ? { ...p, tab: 'preview' } : null))}
+                >
+                  <span>Preview</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={artifactPanel.tab === 'edit'}
+                  className={`segmented-item ${artifactPanel.tab === 'edit' ? 'is-active' : ''}`}
+                  onClick={() => setArtifactPanel((p) => (p ? { ...p, tab: 'edit' } : null))}
+                >
+                  <span>Code / Edit</span>
+                </button>
+              </div>
+              <button
+                type="button"
+                className="circle-btn circle-btn--sm circle-btn--ghost"
+                aria-label="Tutup panel"
+                onClick={() => setArtifactPanel(null)}
+              >
+                <X size={15} />
+              </button>
+            </div>
+          </div>
+
+          <div className="artifact-panel-toolbar">
+            <button type="button" className="soft-btn soft-btn--sm" onClick={handleDownloadArtifact}>
+              <Download size={13} />
+              <span>Download</span>
+            </button>
+            <button
+              type="button"
+              className="soft-btn soft-btn--sm"
+              disabled={exportingDrive}
+              onClick={() => handleExportDrive(artifactPanel.lang === 'csv' ? 'sheet' : 'doc')}
+            >
+              <ExternalLink size={13} />
+              <span>{artifactPanel.lang === 'csv' ? 'Buka di Sheets' : 'Buka di Docs'}</span>
+            </button>
+            <button
+              type="button"
+              className={`soft-btn soft-btn--sm ${ghOpen ? 'soft-btn--ink' : ''}`}
+              onClick={() => setGhOpen((v) => !v)}
+            >
+              <GitBranch size={13} />
+              <span>Push GitHub</span>
+            </button>
+            {artifactPanel.actionId && (
+              <>
+                <button
+                  type="button"
+                  className="soft-btn soft-btn--sm soft-btn--ink"
+                  onClick={async () => {
+                    await handleResolveInlineAction(
+                      state.activeSessionId,
+                      state.activeChannel,
+                      artifactPanel.msgId || '',
+                      artifactPanel.actionId!,
+                      'approve'
+                    );
+                    setArtifactPanel(null);
+                  }}
+                >
+                  <span>Setujui</span>
+                </button>
+                <button
+                  type="button"
+                  className="soft-btn soft-btn--sm soft-btn--coral"
+                  onClick={async () => {
+                    await handleResolveInlineAction(
+                      state.activeSessionId,
+                      state.activeChannel,
+                      artifactPanel.msgId || '',
+                      artifactPanel.actionId!,
+                      'reject'
+                    );
+                    setArtifactPanel(null);
+                  }}
+                >
+                  <span>Tolak</span>
+                </button>
+              </>
+            )}
+          </div>
+
+          {ghOpen && (
+            <form onSubmit={handlePushGithub} className="artifact-gh-form">
+              <input
+                type="text"
+                className="input mono"
+                placeholder="Repo path di VPS (mis. /home/wortellemez/Hermes-AI)"
+                value={ghRepoPath}
+                onChange={(e) => setGhRepoPath(e.target.value)}
+              />
+              <div className="flex-row" style={{ gap: 6 }}>
+                <input
+                  type="text"
+                  className="input mono"
+                  style={{ flex: 1 }}
+                  placeholder="File path relatif (mis. src/app/page.tsx)"
+                  value={ghFilePath}
+                  onChange={(e) => setGhFilePath(e.target.value)}
+                />
+                <input
+                  type="text"
+                  className="input"
+                  style={{ flex: 1 }}
+                  placeholder="Pesan commit"
+                  value={ghCommitMsg}
+                  onChange={(e) => setGhCommitMsg(e.target.value)}
+                />
+                <button type="submit" className="soft-btn soft-btn--sm soft-btn--ink" disabled={pushingGh}>
+                  <span>{pushingGh ? 'Pushing...' : 'Push'}</span>
+                </button>
+              </div>
+            </form>
+          )}
+
+          <div className="artifact-panel-body">
+            {artifactPanel.tab === 'preview' ? (
+              artifactPanel.lang === 'html' || artifactPanel.lang === 'svg' ? (
+                <iframe
+                  title="Live HTML Preview"
+                  sandbox="allow-scripts"
+                  srcDoc={artifactPanel.content}
+                  className="artifact-iframe"
+                />
+              ) : (
+                <div className="artifact-preview-prose">
+                  <ChatMarkdown content={artifactPanel.content} />
+                </div>
+              )
+            ) : (
+              <textarea
+                className="textarea mono artifact-editor"
+                value={artifactPanel.content}
+                onChange={(e) =>
+                  setArtifactPanel((p) => (p ? { ...p, content: e.target.value } : null))
+                }
+              />
+            )}
+          </div>
+        </aside>
+      )}
     </div>
   );
 }
