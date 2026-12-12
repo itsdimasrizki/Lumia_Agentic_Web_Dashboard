@@ -417,3 +417,114 @@ def get_9router_status(refresh: int = Query(default=0)):
         _NINE_ROUTER_CACHE["key"] = base_url
         _NINE_ROUTER_CACHE["data"] = out
     return out
+
+
+@router.get("/history")
+def get_usage_history(days: int = Query(default=30, ge=1, le=365)):
+    now_wib = datetime.now(WIB)
+    end_date = now_wib.strftime("%Y-%m-%d")
+    start_dt = (now_wib - timedelta(days=days - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    start_date = start_dt.strftime("%Y-%m-%d")
+
+    usage_dir = _hermes_home() / "logs" / "usage"
+    entries: list[dict[str, Any]] = []
+    dates_with_json: set[str] = set()
+
+    if usage_dir.exists():
+        # Include 1 extra day earlier in filename scan to account for UTC->WIB date shift
+        scan_start = (start_dt - timedelta(days=1)).strftime("%Y-%m-%d")
+        for fpath in sorted(usage_dir.glob("*.json")):
+            fname = fpath.stem
+            if fname < scan_start or fname > end_date:
+                continue
+            try:
+                doc = json.loads(fpath.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            for ent in (doc.get("entries") or []):
+                if not isinstance(ent, dict):
+                    continue
+                d_wib = _entry_wib_date(ent, fname)
+                if start_date <= d_wib <= end_date:
+                    entries.append(ent)
+                    dates_with_json.add(d_wib)
+
+    # Supplement from state.db for dates without JSON usage logs
+    db_path = _hermes_home() / "state.db"
+    if db_path.exists():
+        try:
+            conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+            rows = conn.execute(
+                """
+                SELECT id, model, billing_provider, input_tokens, output_tokens,
+                       estimated_cost_usd, api_call_count, COALESCE(last_activity_at, started_at) as ts
+                FROM sessions
+                WHERE COALESCE(last_activity_at, started_at) >= ?
+                  AND (COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0)) > 0
+                ORDER BY ts ASC
+                """,
+                (start_dt.timestamp(),),
+            ).fetchall()
+            conn.close()
+            for sid, mdl, prov, inp, outp, cost, calls, ts_val in rows:
+                d_wib = datetime.fromtimestamp(float(ts_val), tz=WIB).strftime("%Y-%m-%d")
+                if d_wib in dates_with_json or not (start_date <= d_wib <= end_date):
+                    continue
+                sid_str = str(sid or "")
+                aid = sid_str.split("__", 1)[1] if "__" in sid_str else "agent-lead-01"
+                entries.append({
+                    "agent_id": aid,
+                    "model": mdl or "unknown",
+                    "provider": prov or "default",
+                    "input_tokens": int(inp or 0),
+                    "output_tokens": int(outp or 0),
+                    "estimated_cost_usd": float(cost or 0.0),
+                    "api_calls": int(calls or 0),
+                })
+        except Exception:
+            pass
+
+    by_provider_map: dict[str, dict[str, Any]] = {}
+    by_model_map: dict[str, dict[str, Any]] = {}
+    total_cost = 0.0
+    total_tokens = 0
+    total_calls = 0
+
+    for ent in entries:
+        prov = str(ent.get("provider") or "default").strip() or "default"
+        mdl = str(ent.get("model") or "unknown").strip() or "unknown"
+        tok = int(ent.get("input_tokens") or 0) + int(ent.get("output_tokens") or 0)
+        cost = float(ent.get("estimated_cost_usd") or 0.0)
+        calls = int(ent.get("api_calls") or 0)
+
+        total_cost += cost
+        total_tokens += tok
+        total_calls += calls
+
+        pr = by_provider_map.setdefault(prov, {"provider": prov, "cost_usd": 0.0, "tokens": 0, "calls": 0, "turns": 0})
+        pr["cost_usd"] = round(pr["cost_usd"] + cost, 8)
+        pr["tokens"] += tok
+        pr["calls"] += calls
+        pr["turns"] += 1
+
+        mk = f"{prov}::{mdl}"
+        mr = by_model_map.setdefault(mk, {"model": mdl, "provider": prov, "cost_usd": 0.0, "tokens": 0, "calls": 0, "turns": 0})
+        mr["cost_usd"] = round(mr["cost_usd"] + cost, 8)
+        mr["tokens"] += tok
+        mr["calls"] += calls
+        mr["turns"] += 1
+
+    by_provider = sorted(by_provider_map.values(), key=lambda x: (x["cost_usd"], x["tokens"]), reverse=True)
+    by_model = sorted(by_model_map.values(), key=lambda x: (x["cost_usd"], x["tokens"]), reverse=True)
+
+    return {
+        "days": days,
+        "start_date": start_date,
+        "end_date": end_date,
+        "total_cost_usd": round(total_cost, 6),
+        "total_tokens": total_tokens,
+        "total_calls": total_calls,
+        "total_turns": len(entries),
+        "by_provider": by_provider,
+        "by_model": by_model,
+    }

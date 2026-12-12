@@ -43,6 +43,27 @@ export function ApiPage() {
     baseUrl: 'http://127.0.0.1:20128/v1',
     models: [],
   });
+  const [historyDays, setHistoryDays] = useState<number>(30);
+  const [historyExpanded, setHistoryExpanded] = useState<boolean>(false);
+  const [usageHistory, setUsageHistory] = useState<{
+    days: number;
+    start_date: string;
+    end_date: string;
+    total_cost_usd: number;
+    total_tokens: number;
+    total_calls: number;
+    by_provider: Array<{ provider: string; cost_usd: number; tokens: number; calls: number; turns: number }>;
+    by_model: Array<{ model: string; provider: string; cost_usd: number; tokens: number; calls: number; turns: number }>;
+  } | null>(null);
+
+  const loadUsageHistory = async (days: number) => {
+    try {
+      const res = await apiRequest<any>(`/api/usage/history?days=${days}`);
+      setUsageHistory(res.data);
+    } catch {
+      // ignore
+    }
+  };
 
   const loadNineRouter = async (refresh = 0) => {
     try {
@@ -62,6 +83,10 @@ export function ApiPage() {
   useEffect(() => {
     loadNineRouter();
   }, []);
+
+  useEffect(() => {
+    loadUsageHistory(historyDays);
+  }, [historyDays]);
 
   const costIdr = apiUsage.estimatedCostUsd * 16000;
   const totalTokensToday = apiUsage.tokenBurn.reduce((sum, r) => sum + r.tokens, 0);
@@ -151,7 +176,7 @@ export function ApiPage() {
               type="button"
               className="soft-btn soft-btn--sm"
               onClick={async () => {
-                await refreshUsage(1);
+                await Promise.all([refreshUsage(1), loadUsageHistory(historyDays)]);
                 showToast('Data usage dan rate-limit diperbarui');
               }}
             >
@@ -189,7 +214,114 @@ export function ApiPage() {
                 <div className="balance-amount">{totalTokensToday.toLocaleString('id-ID')}</div>
                 <div className="text-xs text-secondary">Tanpa pemblokiran kuota harian</div>
               </div>
+
+              <div
+                className="soft-stat-card"
+                role="button"
+                tabIndex={0}
+                onClick={() => setHistoryExpanded((v) => !v)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setHistoryExpanded((v) => !v);
+                  }
+                }}
+                style={{
+                  gridColumn: '1 / -1',
+                  cursor: 'pointer',
+                  border: historyExpanded ? '1px solid var(--sky)' : undefined,
+                }}
+                title="Klik untuk melihat rincian per API / provider dan model"
+              >
+                <div className="flex-between" style={{ gap: 8, flexWrap: 'wrap' }}>
+                  <span className="text-xs" style={{ fontWeight: 700, color: 'var(--ink-secondary)' }}>
+                    Total Cost ({historyDays} Hari Terakhir) · {historyExpanded ? 'Tutup Rincian ▲' : 'Klik untuk Rincian ▼'}
+                  </span>
+                  <div
+                    className="flex-row"
+                    style={{ gap: 4 }}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    {[7, 30, 90, 365].map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        className={`soft-btn soft-btn--sm ${historyDays === d ? 'soft-btn--ink' : ''}`}
+                        style={{ padding: '2px 7px', fontSize: '0.7rem' }}
+                        onClick={() => setHistoryDays(d)}
+                      >
+                        {d === 365 ? '1 Thn' : `${d}H`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex-between" style={{ alignItems: 'baseline', marginTop: 4 }}>
+                  <div className="balance-amount">
+                    ${(usageHistory?.total_cost_usd ?? 0).toFixed(4)}
+                  </div>
+                  <span className="text-xs text-secondary tabular">
+                    {formatIdr((usageHistory?.total_cost_usd ?? 0) * 16000)} · {(usageHistory?.total_tokens ?? 0).toLocaleString('id-ID')} tok · {usageHistory?.total_calls ?? 0} calls
+                  </span>
+                </div>
+              </div>
             </div>
+
+            {historyExpanded && (
+              <div
+                style={{
+                  marginTop: 10,
+                  padding: 12,
+                  borderRadius: 10,
+                  border: '1px solid var(--hairline)',
+                  background: 'var(--sheet-soft)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 12,
+                }}
+              >
+                <div>
+                  <div className="text-xs" style={{ fontWeight: 700, marginBottom: 6 }}>
+                    Rincian per API / Provider ({usageHistory?.start_date || '-'} s/d {usageHistory?.end_date || '-'})
+                  </div>
+                  {(usageHistory?.by_provider || []).length === 0 ? (
+                    <div className="text-xs text-muted">Belum ada pemakaian pada interval ini.</div>
+                  ) : (
+                    <div className="col-stack" style={{ gap: 6 }}>
+                      {usageHistory!.by_provider.map((p) => (
+                        <div key={p.provider} className="flex-between text-xs" style={{ padding: '4px 8px', background: 'var(--sheet)', borderRadius: 6 }}>
+                          <span className="mono" style={{ fontWeight: 700 }}>{p.provider}</span>
+                          <span className="tabular text-secondary">
+                            {p.calls} calls · {p.tokens.toLocaleString('id-ID')} tok · <strong>${p.cost_usd.toFixed(4)}</strong> ({formatIdr(p.cost_usd * 16000)})
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <div className="text-xs" style={{ fontWeight: 700, marginBottom: 6 }}>
+                    Rincian per Model
+                  </div>
+                  {(usageHistory?.by_model || []).length === 0 ? (
+                    <div className="text-xs text-muted">Belum ada model tercatat pada interval ini.</div>
+                  ) : (
+                    <div className="col-stack" style={{ gap: 6 }}>
+                      {usageHistory!.by_model.map((m) => (
+                        <div key={`${m.provider}-${m.model}`} className="flex-between text-xs" style={{ padding: '4px 8px', background: 'var(--sheet)', borderRadius: 6, gap: 8 }}>
+                          <span className="mono" style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {m.model} <span className="text-muted">({m.provider})</span>
+                          </span>
+                          <span className="tabular text-secondary" style={{ flexShrink: 0 }}>
+                            {m.calls} calls · {m.tokens.toLocaleString('id-ID')} tok · <strong>${m.cost_usd.toFixed(4)}</strong> ({formatIdr(m.cost_usd * 16000)})
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="sheet-section">
