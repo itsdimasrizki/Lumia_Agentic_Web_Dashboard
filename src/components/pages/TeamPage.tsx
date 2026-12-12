@@ -89,6 +89,7 @@ export function TeamPage() {
   const [routingKeywordsText, setRoutingKeywordsText] = useState('');
   const [allowedMcpsText, setAllowedMcpsText] = useState('');
   const [defaultSkillsText, setDefaultSkillsText] = useState('');
+  const [defaultSkillSearch, setDefaultSkillSearch] = useState('');
   const [invokedBy, setInvokedBy] = useState<string[]>(['lead', 'user']);
   const [dmAllowed, setDmAllowed] = useState(true);
 
@@ -249,6 +250,8 @@ export function TeamPage() {
         body: payload,
       });
       setCreatingNew(false);
+      const chosenSkills = defaultSkillsText.split(',').map((s) => s.trim()).filter(Boolean);
+      await enableDefaultSkillsIfNeeded(chosenSkills);
       await Promise.all([refreshAgents(), refreshConfigFiles()]);
       setState((prev) => ({ ...prev, selectedEmployeeId: res.data.id }));
       addActivityLog(`[Team] Added employee ${res.data.handle}`);
@@ -327,6 +330,8 @@ export function TeamPage() {
         ),
       }));
 
+      const chosenSkills = defaultSkillsText.split(',').map((s) => s.trim()).filter(Boolean);
+      await enableDefaultSkillsIfNeeded(chosenSkills);
       await Promise.all([refreshAgents(), refreshConfigFiles()]);
       setConflict(null);
       addActivityLog(`[Team] Saved & synced SOUL.md for ${payload.handle}`);
@@ -465,6 +470,23 @@ export function TeamPage() {
     } finally {
       setInstallingSource(false);
     }
+  };
+
+  const enableDefaultSkillsIfNeeded = async (slugs: string[]) => {
+    const offTargets = slugs.filter((slug) => {
+      const sk = state.skills.find((x) => x.id === slug);
+      return sk && !sk.enabled;
+    });
+    if (offTargets.length === 0) return;
+    await Promise.all(
+      offTargets.map((slug) =>
+        apiRequest(`/api/skills/${encodeURIComponent(slug)}/toggle`, {
+          method: 'POST',
+          body: { enabled: true },
+        }).catch(() => null)
+      )
+    );
+    await refreshSkills();
   };
 
   const handleDeleteSkill = async (slug: string) => {
@@ -901,36 +923,90 @@ export function TeamPage() {
               </label>
 
               <div className="field-group" style={{ gridColumn: '1 / -1' }}>
-                <span className="field-label">Default Skills (otomatis aktif di tim ini)</span>
-                <input
-                  type="text"
-                  className="input mono"
-                  placeholder="ponytail, headroom, caveman"
-                  value={defaultSkillsText}
-                  onChange={(e) => setDefaultSkillsText(e.target.value)}
-                  disabled={!(selected || creatingNew) || readOnly}
-                />
-                <div className="flex-row" style={{ flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
-                  {['ponytail', 'headroom', 'caveman'].map((presetSlug) => {
-                    const current = defaultSkillsText.split(',').map((s) => s.trim()).filter(Boolean);
-                    const active = current.includes(presetSlug);
-                    return (
-                      <button
-                        key={presetSlug}
-                        type="button"
-                        className={`soft-btn soft-btn--sm ${active ? 'soft-btn--ink' : ''}`}
-                        disabled={!(selected || creatingNew) || readOnly}
-                        onClick={() => {
-                          const next = active
-                            ? current.filter((x) => x !== presetSlug)
-                            : [...current, presetSlug];
-                          setDefaultSkillsText(next.join(', '));
-                        }}
-                      >
-                        <span>{active ? `✓ ${presetSlug}` : `+ ${presetSlug}`}</span>
-                      </button>
-                    );
-                  })}
+                <div className="flex-between" style={{ marginBottom: 4 }}>
+                  <span className="field-label" style={{ margin: 0 }}>
+                    Default Skills ({defaultSkillsText.split(',').map((s) => s.trim()).filter(Boolean).length} dipilih · otomatis diaktifkan saat simpan)
+                  </span>
+                  <input
+                    type="search"
+                    className="input"
+                    placeholder="Cari skill..."
+                    value={defaultSkillSearch}
+                    onChange={(e) => setDefaultSkillSearch(e.target.value)}
+                    disabled={!(selected || creatingNew) || readOnly}
+                    style={{ width: 160, padding: '3px 8px', fontSize: '0.76rem' }}
+                  />
+                </div>
+                <div
+                  style={{
+                    maxHeight: 160,
+                    overflowY: 'auto',
+                    border: '1px solid var(--hairline)',
+                    borderRadius: 8,
+                    padding: 8,
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))',
+                    gap: 6,
+                    background: 'var(--sheet-soft)',
+                  }}
+                >
+                  {state.skills.length === 0 ? (
+                    <span className="text-xs text-muted">Belum ada skill terpasang.</span>
+                  ) : (
+                    state.skills
+                      .filter((sk) =>
+                        !defaultSkillSearch.trim() ||
+                        sk.name.toLowerCase().includes(defaultSkillSearch.trim().toLowerCase())
+                      )
+                      .map((sk) => {
+                        const current = defaultSkillsText.split(',').map((s) => s.trim()).filter(Boolean);
+                        const checked = current.includes(sk.id);
+                        return (
+                          <label
+                            key={sk.id}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 7,
+                              padding: '5px 8px',
+                              borderRadius: 6,
+                              background: checked ? 'var(--sky-tint)' : 'var(--sheet)',
+                              border: `1px solid ${checked ? 'var(--sky)' : 'var(--hairline)'}`,
+                              cursor: !(selected || creatingNew) || readOnly ? 'not-allowed' : 'pointer',
+                              fontSize: '0.78rem',
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              disabled={!(selected || creatingNew) || readOnly}
+                              onChange={() => {
+                                const next = checked
+                                  ? current.filter((x) => x !== sk.id)
+                                  : [...current, sk.id];
+                                setDefaultSkillsText(next.join(', '));
+                              }}
+                            />
+                            <span
+                              style={{
+                                flex: 1,
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                                fontWeight: checked ? 600 : 500,
+                              }}
+                              title={sk.name}
+                            >
+                              {sk.name}
+                            </span>
+                            <span
+                              className={`dot ${sk.enabled ? 'dot--mint' : 'dot--danger'}`}
+                              title={sk.enabled ? 'Skill aktif' : 'Akan otomatis diaktifkan saat simpan'}
+                            />
+                          </label>
+                        );
+                      })
+                  )}
                 </div>
               </div>
 
