@@ -11,9 +11,13 @@ sys.path.insert(0, str(BRIDGE_DIR))
 import gateway_approval  # noqa: E402
 
 
-def _async_client(resp: MagicMock) -> tuple[MagicMock, AsyncMock]:
+def _async_client(resp: MagicMock, status_resp: MagicMock | None = None) -> tuple[MagicMock, AsyncMock]:
     client = AsyncMock()
     client.post.return_value = resp
+    if status_resp is None:
+        status_resp = MagicMock()
+        status_resp.status_code = 404
+    client.get.return_value = status_resp
     cm = MagicMock()
     cm.__aenter__ = AsyncMock(return_value=client)
     cm.__aexit__ = AsyncMock(return_value=False)
@@ -61,6 +65,30 @@ class GatewayApprovalTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(status, 200)
         self.assertEqual(client.post.await_args.kwargs["json"], {"choice": "deny"})
+
+    async def test_authority_mode_sends_request_id_and_generation(self):
+        resp = MagicMock()
+        resp.status_code = 200
+        resp.json.return_value = {"run_id": "run_4", "resolved": 1}
+        status_resp = MagicMock()
+        status_resp.status_code = 200
+        status_resp.json.return_value = {
+            "execution_generation": 7,
+            "pending_controls": [
+                {"kind": "approval", "prompt_id": "req_1", "execution_generation": 7},
+            ],
+        }
+        cm, client = _async_client(resp, status_resp)
+        gateway_approval.remember_gateway_approval("run_4", "req_1")
+
+        with patch("gateway_approval.httpx.AsyncClient", return_value=cm):
+            status, _ = await gateway_approval.resolve_gateway_approval("run_4", "reject")
+
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            client.post.await_args.kwargs["json"],
+            {"request_id": "req_1", "execution_generation": 7, "choice": "deny"},
+        )
 
     async def test_gateway_error_code_is_preserved(self):
         resp = MagicMock()

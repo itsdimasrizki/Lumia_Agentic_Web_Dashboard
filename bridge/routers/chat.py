@@ -18,7 +18,10 @@ from fastapi.responses import FileResponse
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from core import actions as core_actions
-from gateway_approval import resolve_gateway_approval as resolve_gateway_run_approval
+from gateway_approval import (
+    remember_gateway_approval,
+    resolve_gateway_approval as resolve_gateway_run_approval,
+)
 from redaction import redact_text
 
 router = APIRouter(tags=["chat"])
@@ -348,13 +351,15 @@ async def _gateway_stream(
                     if current_event == "approval.request":
                         run_id = str(chunk.get("run_id") or chunk.get("id") or "")
                         if run_id:
+                            request_id = str(chunk.get("request_id") or "").strip()
+                            remember_gateway_approval(run_id, request_id)
                             description = str(chunk.get("description") or "").strip()
                             command = str(chunk.get("command") or chunk.get("summary") or chunk.get("reason") or "").strip()
                             summary = description or command or "Perlu persetujuan eksekusi"
                             details = "\n\n".join(part for part in (description, command) if part)
                             payload = {
                                 key: chunk.get(key)
-                                for key in ("command", "description", "pattern_key", "pattern_keys", "choices")
+                                for key in ("command", "description", "pattern_key", "pattern_keys", "choices", "request_id")
                                 if chunk.get(key) is not None
                             }
                             yield {
@@ -365,6 +370,7 @@ async def _gateway_stream(
                                     "summary": redact_text(summary)[:300],
                                     "details": redact_text(details or summary)[:2000],
                                     "expires_at": "",
+                                    "request_id": request_id,
                                     "payload": payload,
                                 },
                             }
